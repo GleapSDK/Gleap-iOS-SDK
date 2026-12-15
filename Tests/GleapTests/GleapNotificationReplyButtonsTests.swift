@@ -10,6 +10,7 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
     private typealias SendAnswer = @convention(c) (AnyClass, Selector, NSString, NSString, @escaping @convention(block) () -> Void) -> Void
     private typealias SendAnswerWithTimeout = @convention(c) (AnyClass, Selector, NSString, NSString, Double, @escaping @convention(block) () -> Void) -> Void
     private typealias AnswerTimeout = @convention(c) (AnyClass, Selector) -> Double
+    private typealias LineLimit = @convention(c) (AnyClass, Selector, Double) -> Int
 
     private static let answerPath = "/v3/shared/outbound-buttons/answer"
 
@@ -43,6 +44,20 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
             data["buttons"] = buttons
         }
         return ["outbound": "out-1", "data": data]
+    }
+
+    // MARK: - How much of a long message a card shows
+
+    func testALongMessageShowsWholeLinesThatFitTheFreeHeightBetweenTwoAndFifteen() throws {
+        let (cls, selector, implementation) = try classMethod("messageLineLimitForAvailableHeight:")
+        let lineLimit = unsafeBitCast(implementation, to: LineLimit.self)
+        // One line is 19.6 points high.
+        let cases: [(height: Double, lines: Int)] = [
+            (1000, 15), (294, 15), (293, 14), (100, 5), (98, 5), (97, 4), (39.2, 2), (10, 2), (0, 2), (-50, 2),
+        ]
+        for testCase in cases {
+            XCTAssertEqual(lineLimit(cls, selector, testCase.height), testCase.lines, "free height \(testCase.height)")
+        }
     }
 
     // MARK: - Which buttons are drawn
