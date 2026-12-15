@@ -7,8 +7,8 @@ import ObjectiveC
 /// button sends (`POST /v3/shared/outbound-buttons/answer`). The class is internal to the SDK and
 /// reached through the Objective-C runtime.
 final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
-    private typealias SendAnswer = @convention(c) (AnyClass, Selector, NSString, NSString, @convention(block) () -> Void) -> Void
-    private typealias SendAnswerWithTimeout = @convention(c) (AnyClass, Selector, NSString, NSString, Double, @convention(block) () -> Void) -> Void
+    private typealias SendAnswer = @convention(c) (AnyClass, Selector, NSString, NSString, @escaping @convention(block) () -> Void) -> Void
+    private typealias SendAnswerWithTimeout = @convention(c) (AnyClass, Selector, NSString, NSString, Double, @escaping @convention(block) () -> Void) -> Void
     private typealias AnswerTimeout = @convention(c) (AnyClass, Selector) -> Double
 
     private static let answerPath = "/v3/shared/outbound-buttons/answer"
