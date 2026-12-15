@@ -37,3 +37,20 @@
 - (void)animateArrivalForWidth:(CGFloat)width;
 - (void)setStackExpanded:(BOOL)expanded animated:(BOOL)animated;
 @end
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// The reply buttons under a chat message's card.
+@interface GleapUIOverlayViewController (NotificationButtons)
+/// The card with its reply buttons 8pt under it, as one view the stack measures and moves; the
+/// card itself when the notification has no usable buttons.
+- (UIView *)notificationUnitWithCard:(UIView *)cardView notification:(NSDictionary *)notification width:(CGFloat)width;
+/// The height of a stacked view's card box, without its button row.
+- (CGFloat)boxHeightOfNotificationView:(UIView *)view;
+/// Lets the buttons of a stacked view take taps, or not.
+- (void)setButtonsOfNotificationView:(UIView *)view interactive:(BOOL)interactive;
+/// Removes a notification's card (and the other cards of its conversation) from the overlay.
+- (void)removeNotificationCard:(NSDictionary *)notification;
+@end
+
+NS_ASSUME_NONNULL_END

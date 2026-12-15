@@ -424,14 +424,19 @@
         // Build the cards oldest → newest, so the newest ends up last — the
         // front card of the stack, and the bottom card of the expanded list.
         for (NSDictionary *notification in self.internalNotifications) {
-            UIView *localNotificationView = [GleapNotificationCardFactory createNotificationViewFor: notification andWith: width];
-            if (localNotificationView != nil) {
-                localNotificationView.tag = [self.internalNotifications indexOfObject: notification];
+            UIView *cardView = [GleapNotificationCardFactory createNotificationViewFor: notification andWith: width];
+            if (cardView != nil) {
+                NSInteger notificationIndex = [self.internalNotifications indexOfObject: notification];
+                cardView.tag = notificationIndex;
 
+                // On the card's box only, so a tap on its reply buttons never opens it too.
                 UITapGestureRecognizer *performNotificationActionGesture =
                 [[UITapGestureRecognizer alloc] initWithTarget:self
                                                         action:@selector(performNotificationAction:)];
-                [localNotificationView addGestureRecognizer: performNotificationActionGesture];
+                [cardView addGestureRecognizer: performNotificationActionGesture];
+
+                UIView *localNotificationView = [self notificationUnitWithCard: cardView notification: notification width: width];
+                localNotificationView.tag = notificationIndex;
 
                 [_notificationsContainerView addSubview: localNotificationView];
                 [self.notificationViews addObject: localNotificationView];

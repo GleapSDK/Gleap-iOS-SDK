@@ -8,6 +8,7 @@
 #import "GleapSessionHelper.h"
 #import "GleapTranslationHelper.h"
 #import "GleapUIHelper.h"
+#import "GleapNotificationReplyButtons.h"
 
 @implementation GleapNotificationCardFactory
 
@@ -67,21 +68,29 @@
     if ([GleapNotificationCardFactory notificationUsesDarkTheme]) {
         return [UIColor colorWithWhite: 1.0 alpha: 0.1];
     }
-    return [UIColor colorWithWhite: 0.0 alpha: 0.04];
+    return [UIColor colorWithWhite: 0.0 alpha: 0.1];
+}
+
+// One soft shadow (y 4, blur 28) on every card and reply button.
++ (void)applyNotificationShadowToLayer:(CALayer *)layer {
+    layer.shadowColor = [UIColor colorWithRed: 9.0 / 255.0 green: 14.0 / 255.0 blue: 21.0 / 255.0 alpha: 1.0].CGColor;
+    layer.shadowOffset = CGSizeMake(0.0, 4.0);
+    layer.shadowRadius = 14.0;
+    layer.shadowOpacity = 0.08;
 }
 
 + (CGFloat)notificationConfiguredBorderRadius {
     NSDictionary *config = GleapConfigHelper.sharedInstance.config;
-    if (config != nil && [config objectForKey: @"borderRadius"] != nil) {
-        return [[config objectForKey: @"borderRadius"] floatValue];
+    id borderRadius = config != nil ? [config objectForKey: @"borderRadius"] : nil;
+    if ([borderRadius isKindOfClass: [NSNumber class]] || [borderRadius isKindOfClass: [NSString class]]) {
+        return [borderRadius floatValue];
     }
     return 20.0;
 }
 
-// The card corner radius, derived from the project's border radius setting
-// exactly like the web widget's containerRadius.
+// The card corner radius: the project's border radius itself.
 + (CGFloat)notificationContainerRadius {
-    return round([GleapNotificationCardFactory notificationConfiguredBorderRadius] * 0.8);
+    return round([GleapNotificationCardFactory notificationConfiguredBorderRadius]);
 }
 
 // The bot's avatar is a rounded rectangle rather than a circle — the same
@@ -190,9 +199,9 @@
 }
 
 // Every notification card shares one chrome: full container width, the
-// project's container radius, a hairline border and a soft two-layer shadow.
-// The wrapper carries the large ambient throw (it needs an explicit shadow
-// path, being transparent), the card itself the contact shadow.
+// project's border radius, a hairline border and one soft shadow. The wrapper
+// carries the shadow (with an explicit path, being transparent), so the stack
+// can mask it without touching the card.
 + (UIView *)styledCardWrapperWithCard:(UIView *)cardView {
     CGFloat containerRadius = [GleapNotificationCardFactory notificationContainerRadius];
 
@@ -200,19 +209,12 @@
     cardView.layer.cornerRadius = containerRadius;
     cardView.layer.borderWidth = 1.0;
     cardView.layer.borderColor = [GleapNotificationCardFactory notificationHairlineColor].CGColor;
-    cardView.layer.shadowRadius = 3.0;
-    cardView.layer.shadowColor = [UIColor blackColor].CGColor;
-    cardView.layer.shadowOffset = CGSizeMake(0.0, 2.0);
-    cardView.layer.shadowOpacity = 0.04;
     cardView.layer.masksToBounds = NO;
     cardView.clipsToBounds = NO;
 
     UIView *wrapperView = [[UIView alloc] initWithFrame: cardView.frame];
     wrapperView.backgroundColor = [UIColor clearColor];
-    wrapperView.layer.shadowRadius = 15.0;
-    wrapperView.layer.shadowColor = [UIColor blackColor].CGColor;
-    wrapperView.layer.shadowOffset = CGSizeMake(0.0, 10.0);
-    wrapperView.layer.shadowOpacity = 0.10;
+    [GleapNotificationCardFactory applyNotificationShadowToLayer: wrapperView.layer];
     wrapperView.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect: cardView.bounds cornerRadius: containerRadius].CGPath;
     wrapperView.layer.masksToBounds = NO;
     wrapperView.clipsToBounds = NO;
@@ -230,6 +232,9 @@
 // makes. `isBot` is absent on payloads from servers that don't send it yet,
 // which falls through to the teammate shape.
 + (UIImageView *)avatarViewForSender:(NSDictionary *)sender withFrame:(CGRect)frame {
+    if (![sender isKindOfClass: [NSDictionary class]]) {
+        return nil;
+    }
     NSString *profileImageUrl = [sender objectForKey: @"profileImageUrl"];
     if (sender == nil || profileImageUrl == nil || ![profileImageUrl isKindOfClass: [NSString class]] || profileImageUrl.length == 0) {
         return nil;
@@ -263,6 +268,167 @@
     return avatarView;
 }
 
+// A sender without a picture: up to two initials in a tinted circle, or nil
+// without a name to take them from.
++ (UIView *)initialsAvatarForSender:(NSDictionary *)sender withFrame:(CGRect)frame {
+    id name = [sender isKindOfClass: [NSDictionary class]] ? [sender objectForKey: @"name"] : nil;
+    NSString *initials = [GleapNotificationReplyButtons initialsFromName: [name isKindOfClass: [NSString class]] ? name : nil];
+    if (initials.length == 0) {
+        return nil;
+    }
+    BOOL isDark = [GleapNotificationCardFactory notificationUsesDarkTheme];
+    UILabel *initialsLabel = [[UILabel alloc] initWithFrame: frame];
+    initialsLabel.text = initials;
+    initialsLabel.font = [UIFont systemFontOfSize: 13 weight: UIFontWeightMedium];
+    initialsLabel.textAlignment = NSTextAlignmentCenter;
+    initialsLabel.textColor = [GleapNotificationCardFactory notificationMessageTextColor];
+    initialsLabel.backgroundColor = [GleapNotificationCardFactory shadeOfNotificationBackground: isDark ? 30.0 : -12.0];
+    initialsLabel.layer.cornerRadius = frame.size.width / 2.0;
+    initialsLabel.clipsToBounds = YES;
+    initialsLabel.isAccessibilityElement = NO;
+    return initialsLabel;
+}
+
++ (UIColor *)notificationMessageTextColor {
+    if ([GleapNotificationCardFactory notificationUsesDarkTheme]) {
+        return [GleapNotificationCardFactory notificationContrastColor];
+    }
+    return [GleapUIHelper colorFromHexString: @"#14161A"];
+}
+
++ (UIColor *)notificationMetaTextColor {
+    if ([GleapNotificationCardFactory notificationUsesDarkTheme]) {
+        return [GleapNotificationCardFactory notificationSubTextColor];
+    }
+    return [GleapUIHelper colorFromHexString: @"#6C6F74"];
+}
+
+#pragma mark - Message card
+
+// The message as written, line breaks kept, 14pt on a 19.6pt line. A message
+// taller than 300pt scrolls inside the card.
++ (UIView *)messageTextViewWithText:(NSString *)text width:(CGFloat)width {
+    NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
+    paragraphStyle.minimumLineHeight = 19.6;
+    paragraphStyle.maximumLineHeight = 19.6;
+    paragraphStyle.lineBreakMode = NSLineBreakByWordWrapping;
+
+    UILabel *contentLabel = [[UILabel alloc] init];
+    contentLabel.numberOfLines = 0;
+    contentLabel.attributedText = [[NSAttributedString alloc] initWithString: text attributes: @{
+        NSFontAttributeName: [UIFont systemFontOfSize: 14],
+        NSForegroundColorAttributeName: [GleapNotificationCardFactory notificationMessageTextColor],
+        NSParagraphStyleAttributeName: paragraphStyle,
+    }];
+    CGFloat contentHeight = ceil([contentLabel sizeThatFits: CGSizeMake(width, CGFLOAT_MAX)].height);
+    contentLabel.frame = CGRectMake(0, 0, width, contentHeight);
+
+    CGFloat maxHeight = 300.0;
+    if (contentHeight <= maxHeight) {
+        return contentLabel;
+    }
+    UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame: CGRectMake(0, 0, width, maxHeight)];
+    scrollView.contentSize = CGSizeMake(width, contentHeight);
+    scrollView.showsHorizontalScrollIndicator = NO;
+    scrollView.alwaysBounceVertical = NO;
+    [scrollView addSubview: contentLabel];
+    return scrollView;
+}
+
+// The "Sender • 2 days ago" line under the message, or nil without either half.
+// The sender may truncate; the time never does.
++ (UIView *)metaLineForNotification:(NSDictionary *)notification sender:(NSDictionary *)sender width:(CGFloat)width {
+    id senderValue = [sender isKindOfClass: [NSDictionary class]] ? [sender objectForKey: @"name"] : nil;
+    NSString *senderName = [senderValue isKindOfClass: [NSString class]] && [senderValue length] > 0 ? senderValue : nil;
+    NSString *timeText = [GleapNotificationCardFactory relativeTimeLabelForNotification: notification];
+    if (timeText.length == 0) {
+        timeText = nil;
+    }
+    if (senderName == nil && timeText == nil) {
+        return nil;
+    }
+
+    CGFloat height = 18.0;
+    UIFont *metaFont = [UIFont systemFontOfSize: 13];
+    UIColor *metaColor = [GleapNotificationCardFactory notificationMetaTextColor];
+    UIView *metaView = [[UIView alloc] initWithFrame: CGRectMake(0, 0, width, height)];
+
+    NSString *separator = senderName != nil && timeText != nil ? @" • " : @"";
+    NSString *trailing = [NSString stringWithFormat: @"%@%@", separator, timeText ?: @""];
+    UILabel *trailingLabel = [[UILabel alloc] init];
+    trailingLabel.text = trailing;
+    trailingLabel.font = metaFont;
+    trailingLabel.textColor = metaColor;
+    CGFloat trailingWidth = MIN(ceil([trailingLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, height)].width), width);
+
+    CGFloat x = 0;
+    if (senderName != nil) {
+        UILabel *senderLabel = [[UILabel alloc] init];
+        senderLabel.text = senderName;
+        senderLabel.font = metaFont;
+        senderLabel.textColor = metaColor;
+        senderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        CGFloat senderWidth = MAX(0, MIN(ceil([senderLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, height)].width), width - trailingWidth));
+        senderLabel.frame = CGRectMake(0, 0, senderWidth, height);
+        [metaView addSubview: senderLabel];
+        x = senderWidth;
+    }
+    if (trailing.length > 0) {
+        trailingLabel.frame = CGRectMake(x, 0, trailingWidth, height);
+        [metaView addSubview: trailingLabel];
+    }
+    return metaView;
+}
+
+// A chat message: the sender's picture (or initials) and the whole message
+// with the sender line under it, in one card.
++ (UIView *)messageCardForNotification:(NSDictionary *)notification width:(CGFloat)width {
+    id dataValue = [notification objectForKey: @"data"];
+    NSDictionary *notificationData = [dataValue isKindOfClass: [NSDictionary class]] ? dataValue : nil;
+    id senderValue = [notificationData objectForKey: @"sender"];
+    NSDictionary *sender = [senderValue isKindOfClass: [NSDictionary class]] ? senderValue : nil;
+
+    CGFloat paddingY = 12.0;
+    CGFloat paddingX = 14.0;
+    CGFloat avatarSize = 32.0;
+    CGFloat avatarTop = paddingY + 5.0;
+
+    CGRect avatarFrame = CGRectMake(paddingX, avatarTop, avatarSize, avatarSize);
+    UIView *avatarView = [self avatarViewForSender: sender withFrame: avatarFrame];
+    if (avatarView == nil) {
+        avatarView = [self initialsAvatarForSender: sender withFrame: avatarFrame];
+    }
+
+    CGFloat bodyX = paddingX + (avatarView != nil ? avatarSize + 10.0 : 0.0);
+    CGFloat bodyWidth = width - bodyX - paddingX;
+
+    NSString *text = [GleapNotificationReplyButtons cardTextFromNotificationData: notificationData];
+    NSString *userName = [[GleapSessionHelper sharedInstance] getSessionName];
+    text = [text stringByReplacingOccurrencesOfString: @"{{name}}" withString: userName ?: @""];
+
+    UIView *textView = [self messageTextViewWithText: text width: bodyWidth];
+    textView.frame = CGRectMake(bodyX, paddingY, bodyWidth, textView.frame.size.height);
+    CGFloat bodyHeight = textView.frame.size.height;
+
+    UIView *metaView = [self metaLineForNotification: notification sender: sender width: bodyWidth];
+    if (metaView != nil) {
+        metaView.frame = CGRectMake(bodyX, paddingY + bodyHeight + 3.0, bodyWidth, metaView.frame.size.height);
+        bodyHeight += 3.0 + metaView.frame.size.height;
+    }
+
+    CGFloat avatarHeight = avatarView != nil ? 5.0 + avatarSize : 0.0;
+    CGFloat cardHeight = paddingY + MAX(avatarHeight, bodyHeight) + paddingY;
+    UIView *cardView = [[UIView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, cardHeight)];
+    if (avatarView != nil) {
+        [cardView addSubview: avatarView];
+    }
+    [cardView addSubview: textView];
+    if (metaView != nil) {
+        [cardView addSubview: metaView];
+    }
+    return [self styledCardWrapperWithCard: cardView];
+}
+
 + (UIView *)createNotificationViewFor:(NSDictionary *)notification andWith:(int)width {
     NSDictionary *config = GleapConfigHelper.sharedInstance.config;
     if (config == nil) {
@@ -278,7 +444,7 @@
 
     NSString *userName = [[GleapSessionHelper sharedInstance] getSessionName];
     NSString *textContent = [notificationData objectForKey: @"text"];
-    textContent = [textContent stringByReplacingOccurrencesOfString:@"{{name}}" withString: userName];
+    textContent = [textContent stringByReplacingOccurrencesOfString:@"{{name}}" withString: userName ?: @""];
 
     if ([[notificationData objectForKey: @"type"] isEqualToString: @"news"]) {
         CGFloat contentPadding = 16.0;
@@ -412,96 +578,7 @@
 
         return [self styledCardWrapperWithCard: cardView];
     } else {
-        // Standard non-news notification. Avatar and text live inside one card
-        // (no speech-bubble tail), with the sender + time as a meta line below
-        // the message.
-        CGFloat contentPadding = 16.0;
-        CGFloat avatarSize = 32.0;
-
-        UIImageView *avatarView = [self avatarViewForSender: sender withFrame: CGRectMake(contentPadding, contentPadding, avatarSize, avatarSize)];
-
-        CGFloat bodyX = contentPadding + (avatarView != nil ? avatarSize + 10.0 : 0.0);
-        CGFloat bodyWidth = width - bodyX - contentPadding;
-
-        UIFont *contentFont = [UIFont systemFontOfSize: 15];
-        UILabel *contentLabel = [[UILabel alloc] init];
-        contentLabel.text = textContent;
-        contentLabel.font = contentFont;
-        contentLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        contentLabel.numberOfLines = 2;
-        contentLabel.textColor = contrastColor;
-        CGSize contentSize = [contentLabel sizeThatFits: CGSizeMake(bodyWidth, CGFLOAT_MAX)];
-        CGFloat contentHeight = MIN(contentSize.height, contentFont.lineHeight * 2.0 + 2.0);
-        contentLabel.frame = CGRectMake(bodyX, contentPadding, bodyWidth, contentHeight);
-
-        // The "Sender · 5 minutes ago" line under the message. Either half may
-        // be missing, so the separator only appears when both are present.
-        NSString *senderName = sender != nil ? [sender objectForKey: @"name"] : nil;
-        NSString *timeLabelText = [GleapNotificationCardFactory relativeTimeLabelForNotification: notification];
-        BOOL hasMeta = (senderName != nil && senderName.length > 0) || (timeLabelText != nil && timeLabelText.length > 0);
-
-        CGFloat metaHeight = hasMeta ? 18.0 : 0.0;
-        CGFloat metaSpacing = hasMeta ? 5.0 : 0.0;
-        CGFloat bodyHeight = contentHeight + metaSpacing + metaHeight;
-        CGFloat innerHeight = MAX(avatarView != nil ? avatarSize : 0.0, bodyHeight);
-        CGFloat cardHeight = contentPadding + innerHeight + contentPadding;
-
-        UIView * cardView = [[UIView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, cardHeight)];
-
-        if (avatarView != nil) {
-            [cardView addSubview: avatarView];
-        }
-        [cardView addSubview: contentLabel];
-
-        if (hasMeta) {
-            CGFloat metaY = contentPadding + contentHeight + metaSpacing;
-            CGFloat metaX = bodyX;
-            UIFont *metaFont = [UIFont systemFontOfSize: 13];
-            UIFont *senderFont = [UIFont systemFontOfSize: 13 weight: UIFontWeightMedium];
-
-            UILabel *timeLabel = nil;
-            CGFloat timeWidth = 0;
-            if (timeLabelText != nil && timeLabelText.length > 0) {
-                timeLabel = [[UILabel alloc] init];
-                timeLabel.text = timeLabelText;
-                timeLabel.font = metaFont;
-                timeLabel.textColor = subTextColor;
-                timeWidth = ceil([timeLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, metaHeight)].width);
-            }
-
-            if (senderName != nil && senderName.length > 0) {
-                UILabel *senderLabel = [[UILabel alloc] init];
-                senderLabel.text = senderName;
-                senderLabel.font = senderFont;
-                senderLabel.textColor = subTextColor;
-                senderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-
-                // The sender may truncate; the timestamp never does.
-                CGFloat dotWidth = timeLabel != nil ? 13.0 : 0.0;
-                CGFloat senderMaxWidth = bodyWidth - timeWidth - dotWidth;
-                CGFloat senderWidth = MIN(ceil([senderLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, metaHeight)].width), senderMaxWidth);
-                senderLabel.frame = CGRectMake(metaX, metaY, MAX(senderWidth, 0), metaHeight);
-                [cardView addSubview: senderLabel];
-                metaX += MAX(senderWidth, 0);
-
-                if (timeLabel != nil) {
-                    UILabel *dotLabel = [[UILabel alloc] initWithFrame: CGRectMake(metaX, metaY, dotWidth, metaHeight)];
-                    dotLabel.text = @"•";
-                    dotLabel.font = metaFont;
-                    dotLabel.textColor = [subTextColor colorWithAlphaComponent: 0.6];
-                    dotLabel.textAlignment = NSTextAlignmentCenter;
-                    [cardView addSubview: dotLabel];
-                    metaX += dotWidth;
-                }
-            }
-
-            if (timeLabel != nil) {
-                timeLabel.frame = CGRectMake(metaX, metaY, MIN(timeWidth, width - metaX - contentPadding), metaHeight);
-                [cardView addSubview: timeLabel];
-            }
-        }
-
-        return [self styledCardWrapperWithCard: cardView];
+        return [self messageCardForNotification: notification width: width];
     }
 }
 
