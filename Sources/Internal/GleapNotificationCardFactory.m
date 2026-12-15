@@ -353,35 +353,63 @@
     UIColor *metaColor = [GleapNotificationCardFactory notificationMetaTextColor];
     UIView *metaView = [[UIView alloc] initWithFrame: CGRectMake(0, 0, width, height)];
 
-    NSString *separator = senderName != nil && timeText != nil ? @" • " : @"";
-    NSString *trailing = [NSString stringWithFormat: @"%@%@", separator, timeText ?: @""];
-    UILabel *trailingLabel = [[UILabel alloc] init];
-    trailingLabel.text = trailing;
-    trailingLabel.font = metaFont;
-    trailingLabel.textColor = metaColor;
-    CGFloat trailingWidth = MIN(ceil([trailingLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, height)].width), width);
+    // Sender, dot and time are three labels: a right-to-left app mirrors their
+    // frames, and the dot stays between the two whatever script each is in.
+    UILabel * (^metaLabel)(NSString *) = ^UILabel *(NSString *text) {
+        UILabel *label = [[UILabel alloc] init];
+        label.text = text;
+        label.font = metaFont;
+        label.textColor = metaColor;
+        return label;
+    };
+    CGFloat (^widthOf)(UILabel *) = ^CGFloat(UILabel *label) {
+        return ceil([label sizeThatFits: CGSizeMake(CGFLOAT_MAX, height)].width);
+    };
+    CGFloat dotGap = 4.0;
+    UILabel *timeLabel = timeText != nil ? metaLabel(timeText) : nil;
+    UILabel *dotLabel = senderName != nil && timeText != nil ? metaLabel(@"•") : nil;
+    CGFloat timeWidth = timeLabel != nil ? MIN(widthOf(timeLabel), width) : 0.0;
+    CGFloat dotWidth = dotLabel != nil ? widthOf(dotLabel) + (dotGap * 2.0) : 0.0;
 
     CGFloat x = 0;
     if (senderName != nil) {
-        UILabel *senderLabel = [[UILabel alloc] init];
-        senderLabel.text = senderName;
-        senderLabel.font = metaFont;
-        senderLabel.textColor = metaColor;
+        UILabel *senderLabel = metaLabel(senderName);
         senderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        CGFloat senderWidth = MAX(0, MIN(ceil([senderLabel sizeThatFits: CGSizeMake(CGFLOAT_MAX, height)].width), width - trailingWidth));
+        CGFloat senderWidth = MAX(0, MIN(widthOf(senderLabel), width - dotWidth - timeWidth));
         senderLabel.frame = CGRectMake(0, 0, senderWidth, height);
         [metaView addSubview: senderLabel];
         x = senderWidth;
     }
-    if (trailing.length > 0) {
-        trailingLabel.frame = CGRectMake(x, 0, trailingWidth, height);
-        [metaView addSubview: trailingLabel];
+    if (dotLabel != nil) {
+        dotLabel.frame = CGRectMake(x + dotGap, 0, dotWidth - (dotGap * 2.0), height);
+        [metaView addSubview: dotLabel];
+        x += dotWidth;
     }
+    if (timeLabel != nil) {
+        timeLabel.frame = CGRectMake(x, 0, timeWidth, height);
+        [metaView addSubview: timeLabel];
+    }
+    [self mirrorSubviewsForRightToLeftIn: metaView];
     return metaView;
 }
 
 // A chat message: the sender's picture (or initials) and the whole message
 // with the sender line under it, in one card.
+// The card is laid out with frames, left to right. In a right-to-left app the
+// picture and the sender line belong on the other side: flip each frame once.
++ (void)mirrorSubviewsForRightToLeftIn:(UIView *)view {
+    if ([UIView userInterfaceLayoutDirectionForSemanticContentAttribute: view.semanticContentAttribute] !=
+        UIUserInterfaceLayoutDirectionRightToLeft) {
+        return;
+    }
+    CGFloat width = view.bounds.size.width;
+    for (UIView *subview in view.subviews) {
+        CGRect frame = subview.frame;
+        frame.origin.x = width - frame.origin.x - frame.size.width;
+        subview.frame = frame;
+    }
+}
+
 + (UIView *)messageCardForNotification:(NSDictionary *)notification width:(CGFloat)width {
     id dataValue = [notification objectForKey: @"data"];
     NSDictionary *notificationData = [dataValue isKindOfClass: [NSDictionary class]] ? dataValue : nil;
@@ -426,6 +454,7 @@
     if (metaView != nil) {
         [cardView addSubview: metaView];
     }
+    [self mirrorSubviewsForRightToLeftIn: cardView];
     return [self styledCardWrapperWithCard: cardView];
 }
 
