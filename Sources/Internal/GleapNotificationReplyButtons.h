@@ -31,6 +31,10 @@ GLEAP_INTERNAL
 /// The message a card shows: `fullText` when it is a non-empty string, else `text`, else "".
 + (NSString *)cardTextFromNotificationData:(nullable NSDictionary *)data;
 
+/// The preview a news card shows under its title: `previewText` when the server sends it as a
+/// string that is not blank, trimmed; "" otherwise, and the card shows the sender.
++ (NSString *)newsPreviewFromNotificationData:(nullable NSDictionary *)data;
+
 /// How many lines of a message a card shows when `height` points are free for its text: the
 /// whole 19.6 point lines that fit, at least 2 and at most 15.
 + (NSInteger)messageLineLimitForAvailableHeight:(CGFloat)height;

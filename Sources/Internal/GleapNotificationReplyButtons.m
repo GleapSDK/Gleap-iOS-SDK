@@ -104,6 +104,17 @@ static BOOL GleapIsNonEmptyString(id _Nullable value) {
     return [text isKindOfClass:[NSString class]] ? text : @"";
 }
 
++ (NSString *)newsPreviewFromNotificationData:(nullable NSDictionary *)data {
+    if (![data isKindOfClass:[NSDictionary class]]) {
+        return @"";
+    }
+    id preview = [data objectForKey:@"previewText"];
+    if (![preview isKindOfClass:[NSString class]]) {
+        return @"";
+    }
+    return [preview stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
 + (NSInteger)messageLineLimitForAvailableHeight:(CGFloat)height {
     // A hair more than the quotient: 15 lines are 294 points, which divides to 14.999….
     NSInteger lines = (NSInteger)floor(height / kGleapNotificationMessageLineHeight + 0.001);

@@ -305,26 +305,34 @@
 
 #pragma mark - Message card
 
-// The message as written, line breaks kept, 14pt on a 19.6pt line. A very long
-// one ends on a whole line with an ellipsis after `lineLimit` lines; the
-// conversation has the rest.
-+ (UIView *)messageTextViewWithText:(NSString *)text width:(CGFloat)width lineLimit:(NSInteger)lineLimit {
+// Text on the cards' 19.6pt line, as high as its lines need; past `lineLimit` lines it ends
+// on a whole line with an ellipsis.
++ (UILabel *)wrappedLabelWithText:(NSString *)text font:(UIFont *)font color:(UIColor *)color width:(CGFloat)width lineLimit:(NSInteger)lineLimit {
     NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
     paragraphStyle.minimumLineHeight = 19.6;
     paragraphStyle.maximumLineHeight = 19.6;
     paragraphStyle.lineBreakMode = NSLineBreakByWordWrapping;
 
-    UILabel *contentLabel = [[UILabel alloc] init];
-    contentLabel.attributedText = [[NSAttributedString alloc] initWithString: text attributes: @{
-        NSFontAttributeName: [UIFont systemFontOfSize: 14],
-        NSForegroundColorAttributeName: [GleapNotificationCardFactory notificationMessageTextColor],
+    UILabel *label = [[UILabel alloc] init];
+    label.attributedText = [[NSAttributedString alloc] initWithString: text attributes: @{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: color,
         NSParagraphStyleAttributeName: paragraphStyle,
     }];
-    contentLabel.numberOfLines = lineLimit;
-    contentLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    CGFloat contentHeight = ceil([contentLabel sizeThatFits: CGSizeMake(width, CGFLOAT_MAX)].height);
-    contentLabel.frame = CGRectMake(0, 0, width, contentHeight);
-    return contentLabel;
+    label.numberOfLines = lineLimit;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    label.frame = CGRectMake(0, 0, width, ceil([label sizeThatFits: CGSizeMake(width, CGFLOAT_MAX)].height));
+    return label;
+}
+
+// The message as written, line breaks kept, in 14pt. A very long one ends after `lineLimit`
+// lines; the conversation has the rest.
++ (UIView *)messageTextViewWithText:(NSString *)text width:(CGFloat)width lineLimit:(NSInteger)lineLimit {
+    return [self wrappedLabelWithText: text
+                                 font: [UIFont systemFontOfSize: 14]
+                                color: [GleapNotificationCardFactory notificationMessageTextColor]
+                                width: width
+                            lineLimit: lineLimit];
 }
 
 // The "Sender • 2 days ago" line under the message, or nil without either half.
@@ -450,6 +458,77 @@
     return [self styledCardWrapperWithCard: cardView];
 }
 
+// A news item, as the web widget draws it: the cover, the title on up to three lines and
+// under it the article's preview on up to two, or without a preview the sender.
++ (UIView *)newsCardForNotificationData:(NSDictionary *)notificationData title:(NSString *)title width:(CGFloat)width {
+    CGFloat padding = 14.0;
+    CGFloat coverHeight = 155.0;
+    CGFloat textWidth = width - (padding * 2.0);
+    UIColor *subTextColor = [GleapNotificationCardFactory notificationSubTextColor];
+    UIView *cardView = [[UIView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, coverHeight)];
+
+    // The cover image squares off against the card's rounded top corners.
+    UIImageView *newsImageView = [[UIImageView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, coverHeight)];
+    newsImageView.backgroundColor = [subTextColor colorWithAlphaComponent: 0.2];
+    newsImageView.layer.cornerRadius = [GleapNotificationCardFactory notificationContainerRadius];
+    newsImageView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
+    newsImageView.contentMode = UIViewContentModeScaleAspectFill;
+    newsImageView.clipsToBounds = YES;
+    [cardView addSubview: newsImageView];
+
+    id coverValue = [notificationData objectForKey: @"coverImageUrl"];
+    NSURL *coverUrl = [coverValue isKindOfClass: [NSString class]] ? [NSURL URLWithString: coverValue] : nil;
+    if (coverUrl != nil) {
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{
+            NSData *data = [[NSData alloc] initWithContentsOfURL: coverUrl];
+            if (data == nil) {
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                newsImageView.image = [UIImage imageWithData: data];
+            });
+        });
+    }
+
+    UILabel *titleLabel = [self wrappedLabelWithText: title
+                                                font: [UIFont systemFontOfSize: 14 weight: UIFontWeightMedium]
+                                               color: [GleapNotificationCardFactory notificationContrastColor]
+                                               width: textWidth
+                                           lineLimit: 3];
+    titleLabel.frame = CGRectMake(padding, coverHeight + padding, textWidth, titleLabel.frame.size.height);
+    [cardView addSubview: titleLabel];
+    CGFloat bottom = CGRectGetMaxY(titleLabel.frame);
+
+    NSString *preview = [GleapNotificationReplyButtons newsPreviewFromNotificationData: notificationData];
+    NSDictionary *sender = [notificationData objectForKey: @"sender"];
+    id senderName = [sender isKindOfClass: [NSDictionary class]] ? [sender objectForKey: @"name"] : nil;
+    if (preview.length > 0) {
+        UILabel *previewLabel = [self wrappedLabelWithText: preview font: [UIFont systemFontOfSize: 14] color: subTextColor width: textWidth lineLimit: 2];
+        previewLabel.frame = CGRectMake(padding, bottom + 4.0, textWidth, previewLabel.frame.size.height);
+        [cardView addSubview: previewLabel];
+        bottom = CGRectGetMaxY(previewLabel.frame);
+    } else if ([senderName isKindOfClass: [NSString class]]) {
+        CGFloat senderRowY = bottom + 4.0;
+        UIImageView *senderImageView = [self avatarViewForSender: sender withFrame: CGRectMake(padding, senderRowY, 20.0, 20.0)];
+        CGFloat senderLabelX = padding;
+        if (senderImageView != nil) {
+            [cardView addSubview: senderImageView];
+            senderLabelX += 20.0 + 8.0;
+        }
+        UILabel *senderLabel = [[UILabel alloc] initWithFrame: CGRectMake(senderLabelX, senderRowY, width - senderLabelX - padding, 20.0)];
+        senderLabel.text = senderName;
+        senderLabel.font = [UIFont systemFontOfSize: 13];
+        senderLabel.textColor = subTextColor;
+        senderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [cardView addSubview: senderLabel];
+        bottom = senderRowY + 20.0;
+    }
+
+    cardView.frame = CGRectMake(0.0, 0.0, width, bottom + padding);
+    [self mirrorSubviewsForRightToLeftIn: cardView];
+    return [self styledCardWrapperWithCard: cardView];
+}
+
 + (UIView *)createNotificationViewFor:(NSDictionary *)notification andWith:(int)width {
     NSInteger wholeMessage = [GleapNotificationReplyButtons messageLineLimitForAvailableHeight: CGFLOAT_MAX];
     return [self createNotificationViewFor: notification andWith: width messageLineLimit: wholeMessage];
@@ -462,79 +541,16 @@
     }
 
     NSDictionary *notificationData = [notification objectForKey: @"data"];
-    NSDictionary * sender = [notificationData objectForKey: @"sender"];
 
     UIColor *contrastColor = [GleapNotificationCardFactory notificationContrastColor];
     UIColor *subTextColor = [GleapNotificationCardFactory notificationSubTextColor];
-    CGFloat containerRadius = [GleapNotificationCardFactory notificationContainerRadius];
 
     NSString *userName = [[GleapSessionHelper sharedInstance] getSessionName];
     NSString *textContent = [notificationData objectForKey: @"text"];
     textContent = [textContent stringByReplacingOccurrencesOfString:@"{{name}}" withString: userName ?: @""];
 
     if ([[notificationData objectForKey: @"type"] isEqualToString: @"news"]) {
-        CGFloat contentPadding = 16.0;
-        CGFloat titleHeight = 21.0;
-        CGFloat senderRowHeight = 20.0;
-        BOOL hasSender = sender != nil && [sender objectForKey: @"name"] != nil;
-
-        CGFloat cardHeight = 155.0 + contentPadding + titleHeight + contentPadding;
-        if (hasSender) {
-            cardHeight += 6.0 + senderRowHeight;
-        }
-
-        UIView * cardView = [[UIView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, cardHeight)];
-
-        // The cover image squares off against the card's rounded top corners.
-        UIImageView * newsImageView = [[UIImageView alloc] initWithFrame: CGRectMake(0.0, 0.0, width, 155.0)];
-        newsImageView.backgroundColor = [[GleapNotificationCardFactory notificationSubTextColor] colorWithAlphaComponent: 0.2];
-        newsImageView.layer.cornerRadius = containerRadius;
-        newsImageView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
-        newsImageView.contentMode = UIViewContentModeScaleAspectFill;
-        newsImageView.clipsToBounds = YES;
-        [cardView addSubview: newsImageView];
-
-        dispatch_async(dispatch_get_global_queue(0,0), ^{
-            NSData * data = [[NSData alloc] initWithContentsOfURL: [NSURL URLWithString: [notificationData objectForKey: @"coverImageUrl"]]];
-            if (data == nil) {
-                return;
-            }
-
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (newsImageView != nil) {
-                    newsImageView.image = [UIImage imageWithData: data];
-                }
-            });
-        });
-
-        UIFont *contentFont = [UIFont systemFontOfSize: 15 weight: UIFontWeightSemibold];
-        UILabel *contentLabel = [[UILabel alloc] initWithFrame: CGRectMake(contentPadding, 155.0 + contentPadding, width - (contentPadding * 2.0), titleHeight)];
-        contentLabel.text = textContent;
-        contentLabel.font = contentFont;
-        contentLabel.adjustsFontSizeToFitWidth = NO;
-        contentLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        contentLabel.numberOfLines = 1;
-        contentLabel.textColor = contrastColor;
-        [cardView addSubview: contentLabel];
-
-        if (hasSender) {
-            CGFloat senderRowY = 155.0 + contentPadding + titleHeight + 6.0;
-            UIImageView *senderImageView = [self avatarViewForSender: sender withFrame: CGRectMake(contentPadding, senderRowY, 20.0, 20.0)];
-            CGFloat senderLabelX = contentPadding;
-            if (senderImageView != nil) {
-                [cardView addSubview: senderImageView];
-                senderLabelX += 20.0 + 8.0;
-            }
-
-            UILabel *senderLabel = [[UILabel alloc] initWithFrame: CGRectMake(senderLabelX, senderRowY, width - senderLabelX - contentPadding, senderRowHeight)];
-            senderLabel.text = [sender objectForKey: @"name"];
-            senderLabel.font = [UIFont systemFontOfSize: 14];
-            senderLabel.textColor = subTextColor;
-            senderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-            [cardView addSubview: senderLabel];
-        }
-
-        return [self styledCardWrapperWithCard: cardView];
+        return [self newsCardForNotificationData: notificationData title: textContent ?: @"" width: width];
     } else if ([[notificationData objectForKey: @"type"] isEqualToString: @"checklist"]) {
         CGFloat contentPadding = 16.0;
 
