@@ -17,12 +17,16 @@
 // Between a card's box and its button row.
 static CGFloat const kGleapNotificationButtonRowGap = 8.0;
 
+// What a message card needs besides its text: 12pt to the top of the screen, the close button's
+// 9pt overhang, the card's 12pt padding twice and the sender line with its 3pt gap.
+static CGFloat const kGleapNotificationCardChromeHeight = 68.0;
+
 @implementation GleapUIOverlayViewController (NotificationButtons)
 
-- (UIView *)notificationUnitWithCard:(UIView *)cardView notification:(NSDictionary *)notification width:(CGFloat)width {
+- (nullable GleapNotificationButtonRow *)buttonRowForNotification:(NSDictionary *)notification width:(CGFloat)width {
     NSArray<NSDictionary *> *buttons = [GleapNotificationReplyButtons usableButtonsFromNotification:notification];
     if (buttons.count == 0) {
-        return cardView;
+        return nil;
     }
 
     NSString *position = [GleapConfigHelper.sharedInstance.config objectForKey:@"feedbackButtonPosition"];
@@ -39,6 +43,44 @@ static CGFloat const kGleapNotificationButtonRowGap = 8.0;
                                                                                     width:width
                                                                               alignedLeft:alignedLeft
                                                                               rightToLeft:isRTL];
+    __weak typeof(self) weakSelf = self;
+    __weak GleapNotificationButtonRow *weakRow = row;
+    row.onTap = ^(NSDictionary *button) {
+        [weakSelf notificationButtonTapped:button notification:notification row:weakRow];
+    };
+    return row;
+}
+
+- (NSInteger)messageLineLimitInWindow:(UIView *)window aboveButtonRow:(nullable GleapNotificationButtonRow *)row {
+    CGRect safeFrame = window.safeAreaLayoutGuide.layoutFrame;
+    CGFloat bottom = CGRectGetMaxY(safeFrame) - ([Gleap sharedInstance].notificationViewOffsetY + 20.0);
+
+    // With a round launcher the stack sits 10pt above it.
+    GleapFeedbackButton *launcher = self.feedbackButton;
+    NSString *position = [GleapConfigHelper.sharedInstance.config objectForKey:@"feedbackButtonPosition"];
+    BOOL classicLauncher = [position isKindOfClass:[NSString class]] && [position containsString:@"CLASSIC"];
+    if (launcher != nil && !launcher.isHidden && launcher.superview == window && !classicLauncher) {
+        CGFloat launcherTop = CGRectGetMinY(launcher.frame);
+        if (launcherTop > CGRectGetMinY(safeFrame) && launcherTop <= CGRectGetMaxY(window.bounds)) {
+            bottom = launcherTop - 10.0;
+        }
+    }
+
+    CGFloat buttonsHeight = row != nil ? kGleapNotificationButtonRowGap + row.frame.size.height : 0.0;
+    // Older cards peek out above the front card.
+    CGFloat stackHeadroom = self.internalNotifications.count > 1 ? kGleapNotificationStackHeadroom : 0.0;
+    CGFloat freeHeight =
+        bottom - CGRectGetMinY(safeFrame) - buttonsHeight - stackHeadroom - kGleapNotificationCardChromeHeight;
+    return [GleapNotificationReplyButtons messageLineLimitForAvailableHeight:freeHeight];
+}
+
+- (UIView *)notificationUnitWithCard:(UIView *)cardView buttonRow:(nullable GleapNotificationButtonRow *)buttonRow {
+    if (buttonRow == nil) {
+        return cardView;
+    }
+    GleapNotificationButtonRow *row = buttonRow;
+
+    CGFloat width = row.frame.size.width;
     CGFloat cardHeight = cardView.frame.size.height;
     row.frame = CGRectMake(0, cardHeight + kGleapNotificationButtonRowGap, width, row.frame.size.height);
 
@@ -48,12 +90,6 @@ static CGFloat const kGleapNotificationButtonRowGap = 8.0;
     cardView.frame = CGRectMake(0, 0, cardView.frame.size.width, cardHeight);
     [unitView addSubview:cardView];
     [unitView addSubview:row];
-
-    __weak typeof(self) weakSelf = self;
-    __weak GleapNotificationButtonRow *weakRow = row;
-    row.onTap = ^(NSDictionary *button) {
-        [weakSelf notificationButtonTapped:button notification:notification row:weakRow];
-    };
     return unitView;
 }
 

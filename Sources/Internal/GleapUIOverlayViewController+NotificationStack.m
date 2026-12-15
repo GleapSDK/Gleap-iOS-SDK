@@ -7,6 +7,7 @@
 //
 
 #import "GleapUIOverlayViewController+Internal.h"
+#import "GleapWindowSizeProbe.h"
 
 // The gap between two expanded notification cards.
 static const CGFloat kGleapNotificationCardGap = 12.0;
@@ -20,10 +21,6 @@ static const CGFloat kGleapNotificationStackPeek2 = 17.0;
 // How far back a card scales at each peek depth when collapsed.
 static const CGFloat kGleapNotificationStackScale1 = 0.955;
 static const CGFloat kGleapNotificationStackScale2 = 0.91;
-
-// Headroom above the front card that keeps the peeking edges inside the
-// container, and with them the floating close button.
-static const CGFloat kGleapNotificationStackHeadroom = 17.0;
 
 @implementation GleapNotificationsContainerView
 
@@ -250,6 +247,25 @@ static const CGFloat kGleapNotificationStackHeadroom = 17.0;
     CGFloat closeSize = self.notificationsCloseButton.frame.size.width;
     CGFloat closeX = isRTL ? -9.0 : width - closeSize + 9.0;
     self.notificationsCloseButton.frame = CGRectMake(closeX, visualTop - 9.0, closeSize, closeSize);
+}
+
+- (void)redrawNotificationsWhenWindowResizes:(nullable UIView *)window {
+    if (self.windowSizeProbe != nil && self.windowSizeProbe.superview == window) {
+        return;
+    }
+    [self.windowSizeProbe removeFromSuperview];
+    self.windowSizeProbe = nil;
+    if (window == nil) {
+        return;
+    }
+
+    UIView *watched = window;
+    GleapWindowSizeProbe *probe = [GleapWindowSizeProbe probeFillingView: watched];
+    __weak typeof(self) weakSelf = self;
+    probe.onSizeChange = ^{
+        [weakSelf renderNotifications];
+    };
+    self.windowSizeProbe = probe;
 }
 
 - (void)setStackExpanded:(BOOL)expanded animated:(BOOL)animated {

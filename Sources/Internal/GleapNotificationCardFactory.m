@@ -305,34 +305,26 @@
 
 #pragma mark - Message card
 
-// The message as written, line breaks kept, 14pt on a 19.6pt line. A message
-// taller than 300pt scrolls inside the card.
-+ (UIView *)messageTextViewWithText:(NSString *)text width:(CGFloat)width {
+// The message as written, line breaks kept, 14pt on a 19.6pt line. A very long
+// one ends on a whole line with an ellipsis after `lineLimit` lines; the
+// conversation has the rest.
++ (UIView *)messageTextViewWithText:(NSString *)text width:(CGFloat)width lineLimit:(NSInteger)lineLimit {
     NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
     paragraphStyle.minimumLineHeight = 19.6;
     paragraphStyle.maximumLineHeight = 19.6;
     paragraphStyle.lineBreakMode = NSLineBreakByWordWrapping;
 
     UILabel *contentLabel = [[UILabel alloc] init];
-    contentLabel.numberOfLines = 0;
     contentLabel.attributedText = [[NSAttributedString alloc] initWithString: text attributes: @{
         NSFontAttributeName: [UIFont systemFontOfSize: 14],
         NSForegroundColorAttributeName: [GleapNotificationCardFactory notificationMessageTextColor],
         NSParagraphStyleAttributeName: paragraphStyle,
     }];
+    contentLabel.numberOfLines = lineLimit;
+    contentLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     CGFloat contentHeight = ceil([contentLabel sizeThatFits: CGSizeMake(width, CGFLOAT_MAX)].height);
     contentLabel.frame = CGRectMake(0, 0, width, contentHeight);
-
-    CGFloat maxHeight = 300.0;
-    if (contentHeight <= maxHeight) {
-        return contentLabel;
-    }
-    UIScrollView *scrollView = [[UIScrollView alloc] initWithFrame: CGRectMake(0, 0, width, maxHeight)];
-    scrollView.contentSize = CGSizeMake(width, contentHeight);
-    scrollView.showsHorizontalScrollIndicator = NO;
-    scrollView.alwaysBounceVertical = NO;
-    [scrollView addSubview: contentLabel];
-    return scrollView;
+    return contentLabel;
 }
 
 // The "Sender • 2 days ago" line under the message, or nil without either half.
@@ -410,7 +402,7 @@
     }
 }
 
-+ (UIView *)messageCardForNotification:(NSDictionary *)notification width:(CGFloat)width {
++ (UIView *)messageCardForNotification:(NSDictionary *)notification width:(CGFloat)width lineLimit:(NSInteger)lineLimit {
     id dataValue = [notification objectForKey: @"data"];
     NSDictionary *notificationData = [dataValue isKindOfClass: [NSDictionary class]] ? dataValue : nil;
     id senderValue = [notificationData objectForKey: @"sender"];
@@ -434,7 +426,7 @@
     NSString *userName = [[GleapSessionHelper sharedInstance] getSessionName];
     text = [text stringByReplacingOccurrencesOfString: @"{{name}}" withString: userName ?: @""];
 
-    UIView *textView = [self messageTextViewWithText: text width: bodyWidth];
+    UIView *textView = [self messageTextViewWithText: text width: bodyWidth lineLimit: lineLimit];
     textView.frame = CGRectMake(bodyX, paddingY, bodyWidth, textView.frame.size.height);
     CGFloat bodyHeight = textView.frame.size.height;
 
@@ -459,6 +451,11 @@
 }
 
 + (UIView *)createNotificationViewFor:(NSDictionary *)notification andWith:(int)width {
+    NSInteger wholeMessage = [GleapNotificationReplyButtons messageLineLimitForAvailableHeight: CGFLOAT_MAX];
+    return [self createNotificationViewFor: notification andWith: width messageLineLimit: wholeMessage];
+}
+
++ (UIView *)createNotificationViewFor:(NSDictionary *)notification andWith:(int)width messageLineLimit:(NSInteger)messageLineLimit {
     NSDictionary *config = GleapConfigHelper.sharedInstance.config;
     if (config == nil) {
         return nil;
@@ -607,7 +604,7 @@
 
         return [self styledCardWrapperWithCard: cardView];
     } else {
-        return [self messageCardForNotification: notification width: width];
+        return [self messageCardForNotification: notification width: width lineLimit: messageLineLimit];
     }
 }
 

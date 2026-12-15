@@ -18,6 +18,12 @@ GLEAP_INTERNAL
 /// without a loaded config.
 + (nullable UIView *)createNotificationViewFor:(NSDictionary *)notification andWith:(int)width;
 
+/// Like createNotificationViewFor:andWith:, with a chat message's text ending in an ellipsis
+/// after `messageLineLimit` lines.
++ (nullable UIView *)createNotificationViewFor:(NSDictionary *)notification
+                                       andWith:(int)width
+                              messageLineLimit:(NSInteger)messageLineLimit;
+
 /// The card background of the project's widget theme.
 + (UIColor *)notificationBackgroundColor;
 

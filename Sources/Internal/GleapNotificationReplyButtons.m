@@ -14,6 +14,9 @@ GleapNotificationButtonAction const GleapNotificationButtonActionClose = @"close
 static NSString *const kGleapNotificationAnswerPath = @"/v3/shared/outbound-buttons/answer";
 static NSTimeInterval const kGleapNotificationAnswerTimeout = 8.0;
 static NSUInteger const kGleapNotificationMaxButtons = 3;
+static CGFloat const kGleapNotificationMessageLineHeight = 19.6;
+static NSInteger const kGleapNotificationMessageMinLines = 2;
+static NSInteger const kGleapNotificationMessageMaxLines = 15;
 
 static BOOL GleapIsNonEmptyString(id _Nullable value) {
     return [value isKindOfClass:[NSString class]] && [(NSString *)value length] > 0;
@@ -99,6 +102,12 @@ static BOOL GleapIsNonEmptyString(id _Nullable value) {
     }
     id text = [data objectForKey:@"text"];
     return [text isKindOfClass:[NSString class]] ? text : @"";
+}
+
++ (NSInteger)messageLineLimitForAvailableHeight:(CGFloat)height {
+    // A hair more than the quotient: 15 lines are 294 points, which divides to 14.999….
+    NSInteger lines = (NSInteger)floor(height / kGleapNotificationMessageLineHeight + 0.001);
+    return MAX(kGleapNotificationMessageMinLines, MIN(kGleapNotificationMessageMaxLines, lines));
 }
 
 + (NSString *)initialsFromName:(NSString *)name {
