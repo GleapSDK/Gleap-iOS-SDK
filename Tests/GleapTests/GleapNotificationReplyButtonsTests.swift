@@ -60,6 +60,28 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
         }
     }
 
+    // MARK: - What a news card shows under its title
+
+    func testANewsCardShowsThePreviewTextTheServerSendsAsAString() throws {
+        let data: [String: Any] = ["previewText": "  Add up to three buttons.\n"]
+        XCTAssertEqual(try call("newsPreviewFromNotificationData:", data) as? String, "Add up to three buttons.")
+    }
+
+    func testANewsCardHasNoPreviewWithoutAUsableString() throws {
+        let cases: [(name: String, data: Any?)] = [
+            ("no data", nil),
+            ("no field", [String: Any]()),
+            ("null", ["previewText": NSNull()]),
+            ("blank", ["previewText": "  \n "]),
+            ("a number", ["previewText": 7]),
+            ("an object", ["previewText": ["localized": ["en": "Hi"]]]),
+            ("not a dictionary", "previewText"),
+        ]
+        for testCase in cases {
+            XCTAssertEqual(try call("newsPreviewFromNotificationData:", testCase.data) as? String, "", testCase.name)
+        }
+    }
+
     // MARK: - Which buttons are drawn
 
     func testOnlyWellFormedButtonsWithAKnownActionAreDrawn() throws {
