@@ -44,6 +44,24 @@ final class GleapIdentityTests: GleapNetworkTestCase {
         XCTAssertEqual(GleapSessionHelper.sharedInstance().currentSession?.gleapHash, "ghash-new")
     }
 
+    func testASessionAnswerWithNullOrMistypedFieldsStoresNone() throws {
+        GleapStubURLProtocol.stub("POST", "/sessions", Self.sessionReply(gleapId: "gid-new", gleapHash: "ghash-new", extra: [
+            "userId": NSNull(), "email": NSNull(), "name": 42, "plan": NSNull(), "value": "12", "customData": "none",
+        ]))
+
+        XCTAssertEqual(startSession(), true)
+
+        let session = try XCTUnwrap(GleapSessionHelper.sharedInstance().currentSession)
+        XCTAssertEqual(session.gleapId, "gid-new")
+        XCTAssertNil(session.userId)
+        XCTAssertNil(session.email)
+        XCTAssertNil(session.name)
+        XCTAssertNil(session.plan)
+        XCTAssertNil(session.value)
+        XCTAssertNil(session.customData)
+        XCTAssertFalse(Gleap.isUserIdentified())
+    }
+
     func testStoredGuestIdentityIsSentWhenTheSessionRestarts() throws {
         UserDefaults.standard.set("gid-stored", forKey: "gleapId")
         UserDefaults.standard.set("ghash-stored", forKey: "gleapHash")
