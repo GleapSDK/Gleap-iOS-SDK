@@ -10,6 +10,7 @@
 #import "GleapConfigHelper.h"
 #import "GleapNotificationButtonRow.h"
 #import "GleapNotificationReplyButtons.h"
+#import "GleapSessionHelper.h"
 #import "GleapUIOverlayHelper.h"
 #import "GleapUIOverlayViewController+Internal.h"
 #import "GleapURLHandler.h"
@@ -138,13 +139,20 @@ static CGFloat const kGleapNotificationCardChromeHeight = 68.0;
     }
     [row setButtonsEnabled:NO];
     __weak typeof(self) weakSelf = self;
+    NSString *answeredAs = GleapSessionHelper.sharedInstance.currentSession.gleapId;
     // Opened also after a failed answer, so the contact can type it instead.
-    [GleapNotificationReplyButtons sendAnswerWithShareToken:shareToken
-                                                   buttonId:buttonId
-                                                 completion:^{
-                                                     [weakSelf removeNotificationCard:notification];
-                                                     [Gleap openConversation:shareToken];
-                                                 }];
+    [GleapNotificationReplyButtons
+        sendAnswerWithShareToken:shareToken
+                        buttonId:buttonId
+                      completion:^{
+                          // After a logout the conversation is not this contact's any more.
+                          NSString *contact = GleapSessionHelper.sharedInstance.currentSession.gleapId;
+                          if (![GleapNotificationReplyButtons isAnswerSentAs:answeredAs stillForContact:contact]) {
+                              return;
+                          }
+                          [weakSelf removeNotificationCard:notification];
+                          [Gleap openConversation:shareToken];
+                      }];
 }
 
 // A conversation's card goes with every other card of that conversation, as a read

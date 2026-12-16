@@ -145,6 +145,13 @@ static BOOL GleapIsNonEmptyString(id _Nullable value) {
     return [initials uppercaseString];
 }
 
++ (BOOL)isAnswerSentAs:(nullable NSString *)sentAs stillForContact:(nullable NSString *)current {
+    if (sentAs == nil || current == nil) {
+        return sentAs == nil && current == nil;
+    }
+    return [sentAs isEqualToString:current];
+}
+
 + (NSTimeInterval)answerTimeout {
     return kGleapNotificationAnswerTimeout;
 }

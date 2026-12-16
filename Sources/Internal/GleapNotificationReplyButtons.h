@@ -49,6 +49,10 @@ GLEAP_INTERNAL
 /// Whether a button's action is answered by the server (reply and workflow).
 + (BOOL)isAnsweredByServer:(NSDictionary *)button;
 
+/// Whether an answer sent as the session `sentAs` (its gleapId, nil without a session) still
+/// belongs to the session `current`: NO after a logout or when another contact signed in.
++ (BOOL)isAnswerSentAs:(nullable NSString *)sentAs stillForContact:(nullable NSString *)current;
+
 /// How long an answer may take before the card gives up waiting: 8 seconds.
 + (NSTimeInterval)answerTimeout;
 
