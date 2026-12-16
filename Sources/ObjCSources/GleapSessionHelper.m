@@ -20,6 +20,7 @@
 #import "GleapGrant.h"
 #import "GleapProtectedFiles.h"
 #import "GleapSession+Answer.h"
+#import "GleapAppInfo.h"
 
 // The file access token is renewed this long before it expires (it lives 15 minutes).
 static NSTimeInterval const kGleapFileAccessRenewBefore = 5 * 60;
@@ -201,11 +202,9 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
     if (lang != nil) {
         NSError *error;
-        NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: @{
-            @"lang": lang,
-            @"platform": @"iOS",
-            @"deviceType": [GleapSessionHelper getDeviceType],
-        } options:kNilOptions error: &error];
+        NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
+        body[@"lang"] = lang;
+        NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options:kNilOptions error: &error];
         if (error == nil) {
             [request setHTTPBody: jsonBodyData];
         }
@@ -261,11 +260,9 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     [request setValue: gleapHash forHTTPHeaderField: @"Gleap-Hash"];
 
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
-    NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: @{
-        @"lang": lang ?: @"en",
-        @"platform": @"iOS",
-        @"deviceType": [GleapSessionHelper getDeviceType],
-    } options: kNilOptions error: nil];
+    NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
+    body[@"lang"] = lang ?: @"en";
+    NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options: kNilOptions error: nil];
     if (jsonBodyData != nil) {
         [request setHTTPBody: jsonBodyData];
     }
@@ -692,8 +689,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         }
         
         // Add platform and deviceType
-        [sessionRequestData setValue: @"iOS" forKey: @"platform"];
-        [sessionRequestData setValue: [GleapSessionHelper getDeviceType] forKey: @"deviceType"];
+        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo deviceFields]];
         // Gleap.setSessionDuration: caps the grant's lifetime (milliseconds).
         NSNumber *sessionDuration = self.sessionDuration;
         if (sessionDuration != nil) {
