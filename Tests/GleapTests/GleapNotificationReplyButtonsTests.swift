@@ -11,6 +11,7 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
     private typealias SendAnswerWithTimeout = @convention(c) (AnyClass, Selector, NSString, NSString, Double, @escaping @convention(block) () -> Void) -> Void
     private typealias AnswerTimeout = @convention(c) (AnyClass, Selector) -> Double
     private typealias LineLimit = @convention(c) (AnyClass, Selector, Double) -> Int
+    private typealias SameContact = @convention(c) (AnyClass, Selector, NSString?, NSString?) -> Bool
 
     private static let answerPath = "/v3/shared/outbound-buttons/answer"
 
@@ -182,6 +183,17 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
             XCTAssertTrue(Thread.isMainThread, "the completion runs on the main queue")
             calls.value = (calls.value ?? 0) + 1
         }
+    }
+
+    func testAnAnswerThatReturnsAfterALogoutIsNotThisContactsAnyMore() throws {
+        let (cls, selector, implementation) = try classMethod("isAnswerSentAs:stillForContact:")
+        let sameContact = unsafeBitCast(implementation, to: SameContact.self)
+
+        XCTAssertTrue(sameContact(cls, selector, "gid-1", "gid-1"), "the same contact")
+        XCTAssertTrue(sameContact(cls, selector, nil, nil), "no session before and after")
+        XCTAssertFalse(sameContact(cls, selector, "gid-1", nil), "logged out meanwhile")
+        XCTAssertFalse(sameContact(cls, selector, "gid-1", "gid-2"), "another contact signed in meanwhile")
+        XCTAssertFalse(sameContact(cls, selector, nil, "gid-2"), "a session started meanwhile")
     }
 
     func testTheAnswerTimesOutAfterEightSeconds() throws {
