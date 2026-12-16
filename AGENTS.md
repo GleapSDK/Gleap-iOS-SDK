@@ -10,7 +10,7 @@ The `Gleap` library apps embed for the Messenger (chat, help center, news, check
 
 The SDK shows the Messenger and other web views (the Messenger-App repo) and talks to them through `WKScriptMessageHandler` messages (`session-update`, `open-url`, `capture-start`, ...). The Messenger deploys on its own, so every SDK version still in apps talks to today's Messenger. Terms, as in the Server: a conversation is a ticket, the end user is a session, the project's key is the Project ID (formerly API key or SDK key).
 
-How it ships: a tag `X.Y.Z` runs `.github/workflows/release.yml`, which checks that it equals `s.version` in `Gleap.podspec` and that `CHANGELOG.md` has a `## X.Y.Z` section, runs the tests, pushes the pod to CocoaPods trunk and creates the GitHub release. Swift Package Manager reads the tag directly. Apps and the Flutter and React Native SDKs pin a version, so old versions stay out there for years.
+How it ships: a tag `X.Y.Z` runs `.github/workflows/release.yml`, which checks that it equals `s.version` in `Gleap.podspec` and that `CHANGELOG.md` has a `## X.Y.Z` section, runs the tests and creates the GitHub release. Swift Package Manager reads the tag directly, and so does a Podfile with a `:git`/`:tag` line; CocoaPods trunk is read-only since December 2, 2026, so no pod is pushed. Apps and the Flutter and React Native SDKs pin a version, so old versions stay out there for years.
 
 ## Commands
 
@@ -90,8 +90,8 @@ A ticket is one customer's view, a bug report too. Before changing anything for 
 
 ## Stop and ask
 
-Keep going while a step needs no input. Stop and ask before: releasing (a version in `Gleap.podspec`, a tag, a CocoaPods push, a GitHub release), changing `Package.swift`, `Gleap.podspec`, `Sources/PrivacyInfo.xcprivacy` or the minimum iOS version, adding a dependency or a linked framework, removing or changing anything public (above), changing a message the SDK and the Messenger exchange, adding swizzling or another change to a system class, or changing `.github/workflows/release.yml` or `.github/scripts/test.sh`.
+Keep going while a step needs no input. Stop and ask before: releasing (a version in `Gleap.podspec`, a tag, a GitHub release), changing `Package.swift`, `Gleap.podspec`, `Sources/PrivacyInfo.xcprivacy` or the minimum iOS version, adding a dependency or a linked framework, removing or changing anything public (above), changing a message the SDK and the Messenger exchange, adding swizzling or another change to a system class, or changing `.github/workflows/release.yml` or `.github/scripts/test.sh`.
 
 ## Production
 
-Merging to `main` ships nothing: apps get the SDK when a human pushes a version tag and they update. A tag cannot be taken back once CocoaPods and SPM resolved it: a broken release is fixed by a new version. Only a human releases.
+Merging to `main` ships nothing: apps get the SDK when a human pushes a version tag and they update. A tag cannot be taken back once an app resolved it: a broken release is fixed by a new version. Only a human releases.

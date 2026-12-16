@@ -12,7 +12,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
-#define SDK_VERSION @"19.5.1"
+#define SDK_VERSION @"19.12.0"
 
 NS_ASSUME_NONNULL_BEGIN
 
