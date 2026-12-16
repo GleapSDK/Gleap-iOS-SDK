@@ -16,10 +16,10 @@ final class GleapAppInfoTests: GleapNetworkTestCase {
     private var thisAppInfo: [String: String] {
         var expected: [String: String] = [:]
         let info = Bundle.main.infoDictionary ?? [:]
-        if let version = (info["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespaces), !version.isEmpty {
+        if let version = (info["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty {
             expected["version"] = version
         }
-        if let build = (info["CFBundleVersion"] as? String)?.trimmingCharacters(in: .whitespaces), !build.isEmpty {
+        if let build = (info["CFBundleVersion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !build.isEmpty {
             expected["build"] = build
         }
         return expected
@@ -69,5 +69,29 @@ final class GleapAppInfoTests: GleapNetworkTestCase {
         let body = try XCTUnwrap(waitForRequest("/sessions/identify")?.json)
         XCTAssertEqual(body["app"] as? [String: String], thisAppInfo)
         XCTAssertEqual(body["userId"] as? String, "user-1")
+    }
+
+    func testIdentifyKeepsTheAppsOwnAppAttribute() throws {
+        installSession(gleapId: "gid-guest", gleapHash: "ghash-guest")
+        GleapStubURLProtocol.stub("POST", "/sessions/identify",
+                                  Self.sessionReply(gleapId: "gid-user", gleapHash: "ghash-user", extra: ["userId": "user-1"]))
+        let user = GleapUserProperty()
+        user.customData = ["app": "driver"]
+
+        Gleap.identifyContact("user-1", andData: user)
+
+        let body = try XCTUnwrap(waitForRequest("/sessions/identify")?.json)
+        XCTAssertEqual(body["app"] as? String, "driver")
+    }
+
+    func testASessionHandedOverByTheMessengerSendsTheAppVersion() throws {
+        installSession(gleapId: "gid-guest", gleapHash: "ghash-guest")
+        GleapStubURLProtocol.stub("POST", "/sessions", Self.sessionReply(gleapId: "gid-handed", gleapHash: "ghash-handed"))
+
+        GleapSessionHelper.sharedInstance().adoptSession(withId: "gid-handed", hash: "ghash-handed")
+
+        let body = try XCTUnwrap(waitForRequest("/sessions")?.json)
+        XCTAssertEqual(body["app"] as? [String: String], thisAppInfo)
+        XCTAssertEqual(body["platform"] as? String, "iOS")
     }
 }
