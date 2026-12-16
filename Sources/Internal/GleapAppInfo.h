@@ -18,10 +18,11 @@ GLEAP_INTERNAL
 /// dictionary, trimmed; a missing, empty or non-text value is left out.
 + (NSDictionary<NSString *, NSString *> *)appInfoFromInfoDictionary:(nullable NSDictionary *)info;
 
-/// What a session request reports about the device and the app: `platform`, `deviceType` and
-/// `app` (the running app's version and build). `app` is left out when `body` already has one:
-/// that is the app's own custom data key and stays as it is.
-+ (NSDictionary<NSString *, id> *)sessionFieldsFor:(nullable NSDictionary *)body;
+/// What identify reports about the device: `platform` and `deviceType`.
++ (NSDictionary<NSString *, id> *)deviceFields;
+
+/// What session start reports: `deviceFields` and `app` (the running app's version and build).
++ (NSDictionary<NSString *, id> *)sessionFields;
 
 @end
 

@@ -40,14 +40,16 @@ static NSString *const kGleapAppBuildKey = @"CFBundleVersion";
     return [self appInfoFromInfoDictionary:NSBundle.mainBundle.infoDictionary];
 }
 
-+ (NSDictionary<NSString *, id> *)sessionFieldsFor:(nullable NSDictionary *)body {
-    NSMutableDictionary<NSString *, id> *fields = [@{
++ (NSDictionary<NSString *, id> *)deviceFields {
+    return @{
         @"platform" : @"iOS",
         @"deviceType" : [GleapSessionHelper getDeviceType],
-    } mutableCopy];
-    if (![body isKindOfClass:[NSDictionary class]] || body[@"app"] == nil) {
-        fields[@"app"] = [self currentAppInfo];
-    }
+    };
+}
+
++ (NSDictionary<NSString *, id> *)sessionFields {
+    NSMutableDictionary<NSString *, id> *fields = [[self deviceFields] mutableCopy];
+    fields[@"app"] = [self currentAppInfo];
     return fields;
 }
 

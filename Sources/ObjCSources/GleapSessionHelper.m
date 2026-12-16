@@ -201,7 +201,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
     if (lang != nil) {
         NSError *error;
-        NSMutableDictionary *body = [[GleapAppInfo sessionFieldsFor: nil] mutableCopy];
+        NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
         body[@"lang"] = lang;
         NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options:kNilOptions error: &error];
         if (error == nil) {
@@ -256,7 +256,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     [request setValue: gleapHash forHTTPHeaderField: @"Gleap-Hash"];
 
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
-    NSMutableDictionary *body = [[GleapAppInfo sessionFieldsFor: nil] mutableCopy];
+    NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
     body[@"lang"] = lang ?: @"en";
     NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options: kNilOptions error: nil];
     if (jsonBodyData != nil) {
@@ -681,8 +681,8 @@ static NSUInteger const kGleapIdentifyRetries = 2;
             }
         }
         
-        // Add platform, deviceType and the app's version
-        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo sessionFieldsFor: sessionRequestData]];
+        // Add platform and deviceType
+        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo deviceFields]];
         // Gleap.setSessionDuration: caps the grant's lifetime (milliseconds).
         NSNumber *sessionDuration = self.sessionDuration;
         if (sessionDuration != nil) {
