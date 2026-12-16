@@ -1,3 +1,6 @@
+## Unreleased
+Fixed: a replay frame of zero size no longer crashes (it is skipped); the replay frame and the fallback screen capture use `UIGraphicsImageRenderer` instead of the deprecated `UIGraphicsBeginImageContext` calls, with the same size, scale and transparency as before.
+
 ## 19.12.0
 All Gleap SDKs now share one version number; this release follows 19.5.1. It is not on CocoaPods trunk, which is read-only since December 2, 2026: use Swift Package Manager, or `pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'` in your Podfile.
 

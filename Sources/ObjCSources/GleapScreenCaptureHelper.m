@@ -143,29 +143,29 @@
 
 + (UIImage *)performAlternativeCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize {
     @try {
-        // Alternative method using older UIGraphicsBeginImageContext
-        CGFloat scale = [UIScreen mainScreen].scale;
-        UIGraphicsBeginImageContextWithOptions(screenSize, NO, scale);
-        
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        if (!context) {
-            UIGraphicsEndImageContext();
+        // Alternative method: render the window's layer instead of the view hierarchy.
+        // An empty size gets no image, as the old bitmap context gave none.
+        if (!isfinite(screenSize.width) || !isfinite(screenSize.height) || screenSize.width <= 0 || screenSize.height <= 0) {
             return nil;
         }
-        
-        @try {
-            // Try to render the layer instead of the view hierarchy
-            [keyWindow.layer renderInContext:context];
-        } @catch (NSException *exception) {
-            NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
-            // Fill with placeholder
-            CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
-            CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
-        }
-        
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
+        UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+        format.scale = [UIScreen mainScreen].scale;
+        format.opaque = NO;
+        format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];
+
+        UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
+            CGContextRef context = rendererContext.CGContext;
+            @try {
+                [keyWindow.layer renderInContext:context];
+            } @catch (NSException *exception) {
+                NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
+                // Fill with placeholder
+                CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
+                CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
+            }
+        }];
+
         return image;
     } @catch (NSException *exception) {
         NSLog(@"Gleap: Exception in alternative capture method: %@", exception.reason);
