@@ -19,6 +19,7 @@
 #import "GleapUserJwt.h"
 #import "GleapGrant.h"
 #import "GleapProtectedFiles.h"
+#import "GleapSession+Answer.h"
 #import "GleapAppInfo.h"
 
 // The file access token is renewed this long before it expires (it lives 15 minutes).
@@ -209,6 +210,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         }
     }
     
+    NSUInteger epoch = [self currentSessionEpoch];
     [GleapAPIClient sendRequest: request completion:^(NSData * _Nullable data,
                                                       NSURLResponse * _Nullable response,
                                                       NSError * _Nullable error) {
@@ -218,11 +220,13 @@ static NSUInteger const kGleapIdentifyRetries = 2;
             return completion(false);
         }
         
-        [Gleap logEvent: @"sessionStarted"];
-        [[GleapEventLogHelper sharedInstance] stop];
-        [[GleapEventLogHelper sharedInstance] start];
-    
-        [self updateLocalSessionWith: sessionData andCompletion: completion];
+        // Dropped after a logout: the flow goes on with the session the logout started.
+        if ([self installSessionAnswer: sessionData fromEpoch: epoch]) {
+            [Gleap logEvent: @"sessionStarted"];
+            [[GleapEventLogHelper sharedInstance] stop];
+            [[GleapEventLogHelper sharedInstance] start];
+        }
+        completion(true);
         [self refreshFileAccessIfNeeded];
         // Signed mode without a grant and no token or hash to send: the JWT provider is asked for one.
         [self identifyWithProviderForSignedModeIfNeeded];
@@ -263,6 +267,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         [request setHTTPBody: jsonBodyData];
     }
 
+    NSUInteger epoch = [self currentSessionEpoch];
     [GleapAPIClient sendRequest: request completion:^(NSData * _Nullable data,
                                                       NSURLResponse * _Nullable response,
                                                       NSError * _Nullable error) {
@@ -271,7 +276,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         if (sessionData == nil || ![sessionData[@"gleapId"] isEqual: gleapId] || [self hasIdentifiedUser]) {
             return;
         }
-        [self updateLocalSessionWith: sessionData andCompletion:^(bool success) {}];
+        [self installSessionAnswer: sessionData fromEpoch: epoch];
         [self refreshFileAccessIfNeeded];
     }];
 }
@@ -555,6 +560,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
 
 - (void)processOpenUpdateAction {
     GleapUserProperty *data;
+    NSUInteger epoch;
     @synchronized (self) {
         if (self.openUpdateAction == nil || self.currentSession == nil || self.openIdentityAction != nil) {
             return;
@@ -567,6 +573,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         }
         data = [self.openUpdateAction objectForKey: @"data"];
         self.openUpdateAction = nil;
+        epoch = self.sessionEpoch;
     }
     
     NSMutableDictionary *dataToSend = [[data dataDictToSendWith: nil and: nil] mutableCopy];
@@ -601,7 +608,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
             // A failed update leaves the session as it is.
             NSDictionary *sessionData = error == nil ? [GleapSessionHelper sessionDataInResponse: response data: data] : nil;
             if (sessionData != nil) {
-                [self updateLocalSessionWith: sessionData andCompletion:^(bool success) {}];
+                [self installSessionAnswer: sessionData fromEpoch: epoch];
                 [self refreshFileAccessIfNeeded];
             }
             [self contactRequestEnded];
@@ -740,16 +747,16 @@ static NSUInteger const kGleapIdentifyRetries = 2;
                 [self sendPushMessageUnregister];
             }
             
-            if (isUserJwt) {
-                @synchronized (self) {
+            @synchronized (self) {
+                if (isUserJwt && epoch == self.sessionEpoch) {
                     self.sentUserJwt = [GleapUserJwt identityFingerprintOf: userHash];
                     self.sentUserJwtGleapId = [sessionData objectForKey: @"gleapId"];
                 }
             }
-            [self updateLocalSessionWith: sessionData andCompletion:^(bool success) {}];
+            BOOL installed = [self installSessionAnswer: sessionData fromEpoch: epoch];
             
             // Restart logger, unless this identify only renewed the file access.
-            if (needsUpdate) {
+            if (installed && needsUpdate) {
                 [Gleap logEvent: @"sessionStarted"];
                 [[GleapEventLogHelper sharedInstance] stop];
                 [[GleapEventLogHelper sharedInstance] start];
@@ -917,65 +924,43 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     return NO;
 }
 
-- (void)updateLocalSessionWith:(NSDictionary *)data andCompletion:(void (^)(bool success))completion {
-    if (data == nil) {
-        return completion(false);
+// Taken when a request goes out; see installSessionAnswer:fromEpoch:.
+- (NSUInteger)currentSessionEpoch {
+    @synchronized (self) {
+        return self.sessionEpoch;
+    }
+}
+
+// Stores the session a server answer carries; NO when a logout came after the request went out
+// (epoch). The check and the store hold one lock, so the user who logged out never comes back.
+- (BOOL)installSessionAnswer:(NSDictionary *)data fromEpoch:(NSUInteger)epoch {
+    GleapSession *gleapSession = [GleapSession sessionFromAnswer: data];
+    if (gleapSession == nil) {
+        return NO;
     }
     
-    // Save session data from server.
-    NSUserDefaults *userDefaults = [NSUserDefaults standardUserDefaults];
-    [userDefaults setValue: [data objectForKey: @"gleapId"] forKey: @"gleapId"];
-    [userDefaults setValue: [data objectForKey: @"gleapHash"] forKey: @"gleapHash"];
-    
-    // Create session and assign it.
-    GleapSession *gleapSession = [[GleapSession alloc] init];
-    @try {
-        gleapSession.gleapId = [data objectForKey: @"gleapId"];
-        gleapSession.gleapHash = [data objectForKey: @"gleapHash"];
-        gleapSession.userId = [data objectForKey: @"userId"];
-    } @catch (id exp) {
-        
-    }
-    
-    @try {
-        gleapSession.email = [data objectForKey: @"email"];
-        gleapSession.phone = [data objectForKey: @"phone"];
-        gleapSession.name = [data objectForKey: @"name"];
-        gleapSession.value = [data objectForKey: @"value"];
-        gleapSession.lang = [data objectForKey: @"lang"];
-        gleapSession.companyId = [data objectForKey: @"companyId"];
-        gleapSession.companyName = [data objectForKey: @"companyName"];
-        gleapSession.avatar = [data objectForKey: @"avatar"];
-        gleapSession.sla = [data objectForKey: @"sla"];
-        gleapSession.plan = [data objectForKey: @"plan"];
-    } @catch (id exp) {
-        
-    }
-    
-    @try {
-        gleapSession.customData = [data objectForKey: @"customData"];
-    } @catch (id exp) {
-        
-    }
-    
-    [self applyFileAccessFrom: data to: gleapSession previous: self.currentSession];
-    
-    // The grant of a signed identify; a grant for another session never rides along.
     GleapGrant *grants = [GleapGrant sharedInstance];
-    [grants applySessionAnswer: data];
-    id identity = [data objectForKey: @"identity"];
-    if ([identity isKindOfClass: [NSDictionary class]]) {
-        id mode = [identity objectForKey: @"mode"];
-        @synchronized (self) {
+    @synchronized (self) {
+        if (epoch != self.sessionEpoch) {
+            return NO;
+        }
+        NSUserDefaults *userDefaults = [NSUserDefaults standardUserDefaults];
+        [userDefaults setValue: gleapSession.gleapId forKey: @"gleapId"];
+        [userDefaults setValue: gleapSession.gleapHash forKey: @"gleapHash"];
+        [self applyFileAccessFrom: data to: gleapSession previous: self.currentSession];
+        
+        // The grant of a signed identify; a grant for another session never rides along.
+        [grants applySessionAnswer: data];
+        id identity = [data objectForKey: @"identity"];
+        if ([identity isKindOfClass: [NSDictionary class]]) {
+            id mode = [identity objectForKey: @"mode"];
             self.identityMode = [mode isKindOfClass: [NSString class]] ? mode : nil;
         }
+        if ([grants expiresAt] != nil && [grants grantForGleapId: gleapSession.gleapId] == nil) {
+            [grants clear];
+        }
+        self.currentSession = gleapSession;
     }
-    if ([grants expiresAt] != nil && [grants grantForGleapId: gleapSession.gleapId] == nil) {
-        [grants clear];
-    }
-    
-    // Update local session.
-    self.currentSession = gleapSession;
     [self scheduleFileAccessRenewal];
     [self scheduleGrantRenewal];
     
@@ -997,24 +982,25 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     [[GleapWidgetManager sharedInstance] sendSessionUpdate];
     
     [self processPendingProtectedFile];
-    
-    return completion(true);
+    return YES;
 }
 
 - (void)sendPushMessageUnregister {
-    if (self.currentSession != nil && self.currentSession.gleapHash != nil && self.currentSession.gleapHash.length > 0 && [Gleap sharedInstance].delegate != nil && [Gleap.sharedInstance.delegate respondsToSelector: @selector(unregisterPushMessageGroup:)]) {
-        [[Gleap sharedInstance].delegate unregisterPushMessageGroup: [NSString stringWithFormat: @"gleapuser-%@", self.currentSession.gleapHash]];
+    [self unregisterPushGroupOf: self.currentSession];
+}
+
+- (void)unregisterPushGroupOf:(nullable GleapSession *)session {
+    if (session.gleapHash.length > 0 && [Gleap.sharedInstance.delegate respondsToSelector: @selector(unregisterPushMessageGroup:)]) {
+        [[Gleap sharedInstance].delegate unregisterPushMessageGroup: [NSString stringWithFormat: @"gleapuser-%@", session.gleapHash]];
         self.lastRegisterGleapHash = nil;
     }
 }
 
 - (void)clearSession {
-    [self sendPushMessageUnregister];
-    [self revokeFileAccess: self.currentSession.fileAccessToken];
-    // The protected files the user opened stay with them.
-    [GleapProtectedFiles removeDownloadedFiles];
-    
+    // Ended under the lock first: an answer stored before then is the session cleaned up below.
+    GleapSession *previous;
     @synchronized (self) {
+        previous = self.currentSession;
         self.currentSession = nil;
         self.openIdentityAction = nil;
         self.lastIdentifyAction = nil;
@@ -1031,6 +1017,10 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         self.fileAccessRenewal++;
         self.grantRenewal++;
     }
+    [self unregisterPushGroupOf: previous];
+    [self revokeFileAccess: previous.fileAccessToken];
+    // The protected files the user opened stay with them.
+    [GleapProtectedFiles removeDownloadedFiles];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapId"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapHash"];
     [[GleapGrant sharedInstance] clear];
@@ -1220,9 +1210,9 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         [self clearSession];
         return;
     }
-    [self sendPushMessageUnregister];
-    [self revokeFileAccess: self.currentSession.fileAccessToken];
+    GleapSession *previous;
     @synchronized (self) {
+        previous = self.currentSession;
         NSMutableDictionary *retry = [identityAction mutableCopy];
         [retry setObject: @(YES) forKey: @"mismatchRetried"];
         [retry removeObjectForKey: @"renewFileAccess"];
@@ -1239,6 +1229,8 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         self.fileAccessRenewal++;
         self.grantRenewal++;
     }
+    [self unregisterPushGroupOf: previous];
+    [self revokeFileAccess: previous.fileAccessToken];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapId"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapHash"];
     [[GleapGrant sharedInstance] clear];
