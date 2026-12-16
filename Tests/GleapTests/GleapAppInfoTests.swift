@@ -59,7 +59,8 @@ final class GleapAppInfoTests: GleapNetworkTestCase {
         XCTAssertEqual(body["platform"] as? String, "iOS")
     }
 
-    func testIdentifySendsTheAppVersion() throws {
+    func testIdentifySendsNoAppVersion() throws {
+        // A token-only identify carries no contact fields; session start reports the version.
         installSession(gleapId: "gid-guest", gleapHash: "ghash-guest")
         GleapStubURLProtocol.stub("POST", "/sessions/identify",
                                   Self.sessionReply(gleapId: "gid-user", gleapHash: "ghash-user", extra: ["userId": "user-1"]))
@@ -67,7 +68,7 @@ final class GleapAppInfoTests: GleapNetworkTestCase {
         Gleap.identifyContact("user-1", andData: nil)
 
         let body = try XCTUnwrap(waitForRequest("/sessions/identify")?.json)
-        XCTAssertEqual(body["app"] as? [String: String], thisAppInfo)
+        XCTAssertNil(body["app"])
         XCTAssertEqual(body["userId"] as? String, "user-1")
     }
 
