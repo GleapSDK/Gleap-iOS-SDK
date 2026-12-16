@@ -149,7 +149,8 @@ static BOOL GleapIsNonEmptyString(id _Nullable value) {
     if (sentAs == nil || current == nil) {
         return sentAs == nil && current == nil;
     }
-    return [sentAs isEqualToString:current];
+    NSString *contact = current;
+    return [sentAs isEqualToString:contact];
 }
 
 + (NSTimeInterval)answerTimeout {
