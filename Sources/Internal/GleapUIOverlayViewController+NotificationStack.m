@@ -7,6 +7,7 @@
 //
 
 #import "GleapUIOverlayViewController+Internal.h"
+#import "GleapWindowSizeProbe.h"
 
 // The gap between two expanded notification cards.
 static const CGFloat kGleapNotificationCardGap = 12.0;
@@ -20,10 +21,6 @@ static const CGFloat kGleapNotificationStackPeek2 = 17.0;
 // How far back a card scales at each peek depth when collapsed.
 static const CGFloat kGleapNotificationStackScale1 = 0.955;
 static const CGFloat kGleapNotificationStackScale2 = 0.91;
-
-// Headroom above the front card that keeps the peeking edges inside the
-// container, and with them the floating close button.
-static const CGFloat kGleapNotificationStackHeadroom = 17.0;
 
 @implementation GleapNotificationsContainerView
 
@@ -181,8 +178,13 @@ static const CGFloat kGleapNotificationStackHeadroom = 17.0;
     CGFloat containerHeight = [self stackFrameHeight];
 
     BOOL collapsed = [self isStackCollapsed];
-    CGFloat frontHeight = ((UIView *)[self.notificationViews lastObject]).frame.size.height;
+    UIView *frontView = [self.notificationViews lastObject];
+    CGFloat frontHeight = frontView.frame.size.height;
     CGFloat frontTop = containerHeight - frontHeight;
+    // The front card's box, without its reply buttons: nothing behind may show
+    // in the gap between the two.
+    CGFloat frontBoxHeight = [self boxHeightOfNotificationView: frontView];
+    BOOL frontHasButtons = frontBoxHeight < frontHeight;
 
     // Walk newest → oldest so each card knows its depth behind the front.
     CGFloat expandedBottom = containerHeight;
@@ -206,13 +208,19 @@ static const CGFloat kGleapNotificationStackHeadroom = 17.0;
             // area behind its rounded corners stays clear, nothing shines
             // through them. The negative insets keep the shadow outside the
             // clipped edge alive.
-            CGFloat visibleCardHeight = cardHeight > frontHeight ? frontHeight : cardHeight + 40.0;
+            CGFloat visibleCardHeight = cardHeight > frontBoxHeight ? frontBoxHeight : cardHeight + 40.0;
+            if (frontHasButtons) {
+                visibleCardHeight = MIN(visibleCardHeight, frontBoxHeight);
+            }
             [self applyMaskToCard: cardView visibleHeight: visibleCardHeight animated: animatedMasks];
+            // Masked away, but a mask does not stop touches.
+            [self setButtonsOfNotificationView: cardView interactive: NO];
         } else {
             cardView.transform = CGAffineTransformIdentity;
             cardView.center = CGPointMake(width / 2.0, expandedBottom - (cardHeight / 2.0));
             cardView.alpha = 1.0;
             [self applyMaskToCard: cardView visibleHeight: cardHeight + 40.0 animated: animatedMasks];
+            [self setButtonsOfNotificationView: cardView interactive: YES];
         }
 
         expandedBottom -= cardHeight + kGleapNotificationCardGap;
@@ -239,6 +247,25 @@ static const CGFloat kGleapNotificationStackHeadroom = 17.0;
     CGFloat closeSize = self.notificationsCloseButton.frame.size.width;
     CGFloat closeX = isRTL ? -9.0 : width - closeSize + 9.0;
     self.notificationsCloseButton.frame = CGRectMake(closeX, visualTop - 9.0, closeSize, closeSize);
+}
+
+- (void)redrawNotificationsWhenWindowResizes:(nullable UIView *)window {
+    if (self.windowSizeProbe != nil && self.windowSizeProbe.superview == window) {
+        return;
+    }
+    [self.windowSizeProbe removeFromSuperview];
+    self.windowSizeProbe = nil;
+    if (window == nil) {
+        return;
+    }
+
+    UIView *watched = window;
+    GleapWindowSizeProbe *probe = [GleapWindowSizeProbe probeFillingView: watched];
+    __weak typeof(self) weakSelf = self;
+    probe.onSizeChange = ^{
+        [weakSelf renderNotifications];
+    };
+    self.windowSizeProbe = probe;
 }
 
 - (void)setStackExpanded:(BOOL)expanded animated:(BOOL)animated {

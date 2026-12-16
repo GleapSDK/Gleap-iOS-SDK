@@ -10,6 +10,7 @@
 #import "GleapUIOverlayHelper.h"
 #import "GleapUIHelper.h"
 #import "GleapWindowChecker.h"
+#import "GleapOneSidedBar.h"
 #import "Gleap.h"
 
 static const double BUTTON_SIZE = 56.0;
@@ -356,6 +357,14 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
             }
         }
 
+        // A bar on one side of the screen is no notch: the button stays out of it in every
+        // orientation, on iPad too. The classic bottom button moves along the bottom edge instead.
+        UIEdgeInsets screenInsets = self.superview != nil ? self.superview.safeAreaInsets : UIEdgeInsetsZero;
+        if (![feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"] && [GleapOneSidedBar isOnOneSideOnlyWithInsets: screenInsets]) {
+            shouldActivateSafeAreaConstraint = YES;
+            shouldActivateEdgeConstraint = NO;
+        }
+
         NSMutableArray *toActivate = [NSMutableArray array];
         NSMutableArray *toDeactivate = [NSMutableArray array];
         
@@ -446,6 +455,12 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
     } @catch (NSException *exception) {
         
     }
+}
+
+// A fold, a rotation or a resized window can move a bar to this side of the screen.
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self orientationDidChange: nil];
 }
 
 - (void)willMoveToSuperview:(UIView *)newSuperview {
