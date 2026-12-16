@@ -119,6 +119,16 @@ class GleapNetworkTestCase: XCTestCase {
         events.stop()
         events.clear()
 
+        // The socket reconnects on its own, with a delay that grows with every failure, and
+        // stopping the event log does not stop it: a test that started one would leave the
+        // next test waiting out that delay.
+        let socket = GleapWebSocketHelper.sharedInstance()
+        let openSocket = socket.webSocketTask
+        socket.webSocketTask = nil
+        openSocket?.cancel(with: .normalClosure, reason: nil)
+        socket.setValue(nil, forKey: "reconnectURL")
+        socket.setValue(0, forKey: "reconnectFailures")
+
         Gleap.clearCustomData()
         Gleap.clearTicketAttributes()
         Gleap.setTags([])
