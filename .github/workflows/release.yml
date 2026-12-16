@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag X.Y.Z (equal to s.version in Gleap.podspec) to release it.
-# Swift Package Manager resolves the tag directly; this publishes the pod and the GitHub release.
+# Swift Package Manager and a Podfile's `:git`/`:tag` line resolve the tag directly; this runs the
+# tests and creates the GitHub release. CocoaPods trunk is read-only, so no pod is pushed.
 on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+*']
@@ -20,7 +21,7 @@ jobs:
       LANG: en_US.UTF-8
       VERSION: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the version
         run: |
@@ -36,23 +37,6 @@ jobs:
 
       - name: Unit tests
         run: .github/scripts/test.sh
-
-      - name: Publish to CocoaPods trunk
-        env:
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-        run: |
-          on_trunk() { pod trunk info Gleap | grep -q -- "- $VERSION "; }
-          if on_trunk; then
-            echo "Gleap $VERSION is already on trunk"
-          elif ! pod trunk push Gleap.podspec --allow-warnings; then
-            # Trunk can report "Calling the GitHub commit API timed out" after it accepted the pod.
-            sleep 30
-            if on_trunk; then
-              echo "::warning::pod trunk push reported an error, but Gleap $VERSION is on trunk"
-            else
-              exit 1
-            fi
-          fi
 
       - name: Create the GitHub release
         env:

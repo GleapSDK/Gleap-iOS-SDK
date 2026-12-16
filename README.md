@@ -42,8 +42,10 @@ $ pod init
 **Open your Podfile and add:**
 
 ```
-pod 'Gleap'
+pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'
 ```
+
+CocoaPods trunk is read-only since December 2, 2026, so a plain `pod 'Gleap'` only finds 19.5.1 and older. The line above takes the SDK from GitHub; change the tag to the version you want. Swift Package Manager is the recommended setup.
 
 **Save the file and run:**
 
@@ -245,7 +247,7 @@ Gleap.openProtectedFile(from: url)
 
 ## Releasing
 
-1. Set the version in `Gleap.podspec` (`s.version`) and `SDK_VERSION` in `Sources/ObjCSources/GleapMetaDataHelper.h`, and rename the `## Unreleased` section of `CHANGELOG.md` to `## X.Y.Z`. In the Gleap workspace, `node scripts/sdk-release/release.mjs bump X.Y.Z` does this for all native SDKs and wrappers.
+1. Set the version in `Gleap.podspec` (`s.version`), `SDK_VERSION` in `Sources/ObjCSources/GleapMetaDataHelper.h` and the tag in the CocoaPods line of this README, and rename the `## Unreleased` section of `CHANGELOG.md` to `## X.Y.Z`. All Gleap SDKs share one version number.
 2. Merge, then `git tag X.Y.Z && git push origin X.Y.Z`.
 
-The `Release` workflow checks that the tag matches the podspec and the CHANGELOG, runs the tests, pushes the pod to CocoaPods trunk (secret `COCOAPODS_TRUNK_TOKEN`) and creates the GitHub release. Swift Package Manager resolves the tag directly. CocoaPods trunk becomes read-only on December 2, 2026; after that only the SPM release applies.
+The `Release` workflow checks that the tag matches the podspec and the CHANGELOG, runs the tests and creates the GitHub release. Swift Package Manager resolves the tag directly, and so does a Podfile with the `:git`/`:tag` line. Nothing is pushed to CocoaPods trunk, which is read-only since December 2, 2026.
