@@ -201,7 +201,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
     if (lang != nil) {
         NSError *error;
-        NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
+        NSMutableDictionary *body = [[GleapAppInfo sessionFieldsFor: nil] mutableCopy];
         body[@"lang"] = lang;
         NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options:kNilOptions error: &error];
         if (error == nil) {
@@ -256,11 +256,9 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     [request setValue: gleapHash forHTTPHeaderField: @"Gleap-Hash"];
 
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
-    NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: @{
-        @"lang": lang ?: @"en",
-        @"platform": @"iOS",
-        @"deviceType": [GleapSessionHelper getDeviceType],
-    } options: kNilOptions error: nil];
+    NSMutableDictionary *body = [[GleapAppInfo sessionFieldsFor: nil] mutableCopy];
+    body[@"lang"] = lang ?: @"en";
+    NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options: kNilOptions error: nil];
     if (jsonBodyData != nil) {
         [request setHTTPBody: jsonBodyData];
     }
@@ -684,7 +682,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         }
         
         // Add platform, deviceType and the app's version
-        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo sessionFields]];
+        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo sessionFieldsFor: sessionRequestData]];
         // Gleap.setSessionDuration: caps the grant's lifetime (milliseconds).
         NSNumber *sessionDuration = self.sessionDuration;
         if (sessionDuration != nil) {
