@@ -19,6 +19,7 @@
 #import "GleapUserJwt.h"
 #import "GleapGrant.h"
 #import "GleapProtectedFiles.h"
+#import "GleapAppInfo.h"
 
 // The file access token is renewed this long before it expires (it lives 15 minutes).
 static NSTimeInterval const kGleapFileAccessRenewBefore = 5 * 60;
@@ -200,11 +201,9 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *lang = [GleapTranslationHelper sharedInstance].language;
     if (lang != nil) {
         NSError *error;
-        NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: @{
-            @"lang": lang,
-            @"platform": @"iOS",
-            @"deviceType": [GleapSessionHelper getDeviceType],
-        } options:kNilOptions error: &error];
+        NSMutableDictionary *body = [[GleapAppInfo sessionFields] mutableCopy];
+        body[@"lang"] = lang;
+        NSData *jsonBodyData = [NSJSONSerialization dataWithJSONObject: body options:kNilOptions error: &error];
         if (error == nil) {
             [request setHTTPBody: jsonBodyData];
         }
@@ -684,9 +683,8 @@ static NSUInteger const kGleapIdentifyRetries = 2;
             }
         }
         
-        // Add platform and deviceType
-        [sessionRequestData setValue: @"iOS" forKey: @"platform"];
-        [sessionRequestData setValue: [GleapSessionHelper getDeviceType] forKey: @"deviceType"];
+        // Add platform, deviceType and the app's version
+        [sessionRequestData setValuesForKeysWithDictionary: [GleapAppInfo sessionFields]];
         // Gleap.setSessionDuration: caps the grant's lifetime (milliseconds).
         NSNumber *sessionDuration = self.sessionDuration;
         if (sessionDuration != nil) {

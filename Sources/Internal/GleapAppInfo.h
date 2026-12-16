@@ -21,6 +21,10 @@ GLEAP_INTERNAL
 /// The running app's version and build.
 + (NSDictionary<NSString *, NSString *> *)currentAppInfo;
 
+/// What session start and identify report about the device and the app: `platform`,
+/// `deviceType` and `app` (`currentAppInfo`).
++ (NSDictionary<NSString *, id> *)sessionFields;
+
 @end
 
 NS_ASSUME_NONNULL_END
