@@ -91,13 +91,20 @@
     if (![image isKindOfClass: [UIImage class]]) {
         return nil;
     }
-    // Resize screenshot
+    // Resize screenshot to half its size in points, one pixel per point.
     CGSize size = CGSizeMake(image.size.width * 0.5, image.size.height * 0.5);
-    UIGraphicsBeginImageContext(size);
-    [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-    UIImage *destImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
+    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1.0;
+    format.opaque = NO;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize: size format: format];
+    UIImage *destImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    }];
+
     return UIImageJPEGRepresentation(destImage, 0.9);
 }
 
