@@ -73,12 +73,10 @@
     [GleapAPIClient sendRequest: request completion:^(NSData * _Nullable data,
                                                       NSURLResponse * _Nullable response,
                                                       NSError * _Nullable error) {
-        if (error == nil) {
-            NSString *responseString = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (error == nil && data != nil) {
             NSError *e = nil;
-            NSData *jsonData = [responseString dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *configData = [NSJSONSerialization JSONObjectWithData:jsonData options: NSJSONReadingMutableContainers error: &e];
-            if (e == nil && configData != nil) {
+            NSDictionary *configData = [NSJSONSerialization JSONObjectWithData: (NSData * _Nonnull)data options: NSJSONReadingMutableContainers error: &e];
+            if (e == nil && [configData isKindOfClass: [NSDictionary class]]) {
                 [self configureGleapWithConfig: configData];
                 return;
             }

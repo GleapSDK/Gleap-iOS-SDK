@@ -3,6 +3,13 @@ import XCTest
 
 /// Session identity: which credentials go to the server, and what is kept on the device.
 final class GleapIdentityTests: GleapNetworkTestCase {
+    private var expectedDeviceType: String {
+        switch UIDevice.current.userInterfaceIdiom {
+        case .pad: return "tablet"
+        case .mac: return "desktop"
+        default: return "mobile"
+        }
+    }
     private func startSession() -> Bool? {
         let result = GleapBox<Bool>()
         GleapSessionHelper.sharedInstance().startSession { success in
@@ -35,7 +42,7 @@ final class GleapIdentityTests: GleapNetworkTestCase {
         XCTAssertNil(request.header("Gleap-Hash"))
         let body = try XCTUnwrap(request.json)
         XCTAssertEqual(body["platform"] as? String, "iOS")
-        XCTAssertEqual(body["deviceType"] as? String, "mobile")
+        XCTAssertEqual(body["deviceType"] as? String, expectedDeviceType)
         XCTAssertEqual(body["lang"] as? String, GleapTranslationHelper.sharedInstance().language)
 
         XCTAssertEqual(UserDefaults.standard.string(forKey: "gleapId"), "gid-new")
@@ -104,7 +111,7 @@ final class GleapIdentityTests: GleapNetworkTestCase {
         XCTAssertEqual(body["email"] as? String, "ada@example.com")
         XCTAssertEqual(body["plan_level"] as? String, "gold")
         XCTAssertEqual(body["platform"] as? String, "iOS")
-        XCTAssertEqual(body["deviceType"] as? String, "mobile")
+        XCTAssertEqual(body["deviceType"] as? String, expectedDeviceType)
         XCTAssertEqual(body["lang"] as? String, GleapTranslationHelper.sharedInstance().language)
 
         XCTAssertTrue(waitUntil { UserDefaults.standard.string(forKey: "gleapHash") == "ghash-user" })
@@ -148,7 +155,7 @@ final class GleapIdentityTests: GleapNetworkTestCase {
 
         let data = try XCTUnwrap(waitForRequest("/sessions/partialupdate")?.json?["data"] as? [String: Any])
         XCTAssertEqual(data["platform"] as? String, "iOS")
-        XCTAssertEqual(data["deviceType"] as? String, "mobile")
+        XCTAssertEqual(data["deviceType"] as? String, expectedDeviceType)
     }
 
     func testIdentifyingWithUnchangedDataSendsNothing() {
@@ -210,7 +217,7 @@ final class GleapIdentityTests: GleapNetworkTestCase {
         let data = try XCTUnwrap(body["data"] as? [String: Any])
         XCTAssertEqual(data["plan"] as? String, "Pro")
         XCTAssertEqual(data["platform"] as? String, "iOS")
-        XCTAssertEqual(data["deviceType"] as? String, "mobile")
+        XCTAssertEqual(data["deviceType"] as? String, expectedDeviceType)
         XCTAssertTrue(waitUntil { GleapSessionHelper.sharedInstance().currentSession?.plan == "Pro" })
     }
 

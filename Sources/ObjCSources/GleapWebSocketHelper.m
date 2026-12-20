@@ -23,6 +23,7 @@
 #import "GleapEventLogHelper.h"
 #import "GleapCaptureManager.h"
 #import "GleapWebSocketPolicy.h"
+#import "GleapSystemTelemetry.h"
 #import <UIKit/UIKit.h>
 #import <Network/Network.h>
 
@@ -331,6 +332,7 @@ static void GleapOnMain(dispatch_block_t block) {
     nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
     __weak GleapWebSocketHelper *weakSelf = self;
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t _Nonnull path) {
+        [GleapSystemTelemetry updateWithNetworkPath: path];
         [weakSelf networkChanged: nw_path_get_status(path) == nw_path_status_satisfied];
     });
     nw_path_monitor_start(monitor);

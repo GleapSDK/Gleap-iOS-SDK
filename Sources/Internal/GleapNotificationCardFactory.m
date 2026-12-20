@@ -4,6 +4,7 @@
 //
 
 #import "GleapNotificationCardFactory.h"
+#import "GleapHttpTrafficFormatting.h"
 #import "GleapConfigHelper.h"
 #import "GleapSessionHelper.h"
 #import "GleapTranslationHelper.h"
@@ -124,13 +125,7 @@
             return nil;
         }
 
-        NSISO8601DateFormatter *isoFormatter = [[NSISO8601DateFormatter alloc] init];
-        isoFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
-        NSDate *date = [isoFormatter dateFromString: timestamp];
-        if (date == nil) {
-            isoFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
-            date = [isoFormatter dateFromString: timestamp];
-        }
+        NSDate *date = [GleapHttpTrafficFormatting parseLogDate: timestamp];
         if (date == nil) {
             return nil;
         }

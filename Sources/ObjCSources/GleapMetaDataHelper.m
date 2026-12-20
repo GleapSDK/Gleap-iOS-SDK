@@ -6,9 +6,12 @@
 //
 
 #import "GleapMetaDataHelper.h"
+#import "GleapMetaDataHelper+Internal.h"
 #import <sys/utsname.h>
 #import "GleapCore.h"
 #import "GleapUIHelper.h"
+#import "GleapWindowChecker.h"
+#import "GleapSystemTelemetry.h"
 
 @implementation GleapMetaDataHelper
 
@@ -39,12 +42,16 @@
  Returns all meta data as an NSDictionary, without the env data props to ignore.
  */
 - (NSDictionary *)getMetaData {
+    return [self getMetaDataIncludingDiskSpace: YES];
+}
+
+- (NSDictionary *)getMetaDataIncludingDiskSpace:(BOOL)includeDiskSpace {
     // Disabled env data is never gathered, rather than gathered and dropped.
     if (self.envDataDisabled) {
         return @{};
     }
     
-    NSMutableDictionary *metaData = [self collectMetaData];
+    NSMutableDictionary *metaData = [self collectMetaDataIncludingDiskSpace: includeDiskSpace];
     if (self.envDataPropsToIgnore != nil) {
         [metaData removeObjectsForKeys: self.envDataPropsToIgnore];
     }
@@ -54,7 +61,7 @@
 /*
  Collects all meta data.
  */
-- (NSMutableDictionary *)collectMetaData {
+- (NSMutableDictionary *)collectMetaDataIncludingDiskSpace:(BOOL)includeDiskSpace {
     UIDevice *currentDevice = [UIDevice currentDevice];
     NSString *deviceName = currentDevice.name;
     NSString *deviceModel = [self getDeviceModelName];
@@ -66,25 +73,40 @@
     NSString *buildVersionNumber = [NSBundle.mainBundle.infoDictionary objectForKey: @"CFBundleVersion"];
     NSNumber *sessionDuration = [NSNumber numberWithDouble: [self sessionDuration]];
     NSString *preferredUserLocale = [[[NSBundle mainBundle] preferredLocalizations] firstObject];
+    BOOL wasBatteryMonitoringEnabled = currentDevice.isBatteryMonitoringEnabled;
+    if (!wasBatteryMonitoringEnabled) {
+        [currentDevice setBatteryMonitoringEnabled: YES];
+    }
     NSString *batteryLevel = @"Unknown";
-    NSString * phoneChargingState = [self getPhoneChargingState];
+    NSString *phoneChargingState = [self getPhoneChargingState];
     if (![phoneChargingState isEqualToString: @"Unknown"]) {
-        batteryLevel = [NSString stringWithFormat:@"%.f", (float)[currentDevice batteryLevel] * 100];
+        float level = [currentDevice batteryLevel];
+        if (level >= 0.0f) {
+            batteryLevel = [NSString stringWithFormat: @"%.f", level * 100.0f];
+        }
+    }
+    if (!wasBatteryMonitoringEnabled) {
+        [currentDevice setBatteryMonitoringEnabled: NO];
     }
     NSString *lowPowerModeEnabled = [[NSProcessInfo processInfo] isLowPowerModeEnabled] ? @"true": @"false";
-    NSDictionary *diskInfo = [self getDiskInfo];
+    NSDictionary *diskInfo = includeDiskSpace ? [self getDiskInfo] : nil;
     NSString *buildMode = @"RELEASE";
     #ifdef DEBUG
     buildMode = @"DEBUG";
     #endif
     
-    float scaleFactor = [[UIScreen mainScreen] scale];
-    CGRect screenRect = [[UIScreen mainScreen] bounds];
+    UIWindow *keyWindow = [GleapWindowChecker getKeyWindow];
+    CGFloat scaleFactor = keyWindow != nil ? keyWindow.traitCollection.displayScale : UITraitCollection.currentTraitCollection.displayScale;
+    if (scaleFactor <= 0.0) {
+        scaleFactor = 1.0;
+    }
+    CGRect screenRect = keyWindow != nil ? keyWindow.bounds : CGRectZero;
     CGFloat screenWidth = screenRect.size.width;
     CGFloat screenHeight = screenRect.size.height;
     
 
     NSMutableDictionary *metaData = [[NSMutableDictionary alloc] init];
+    [metaData addEntriesFromDictionary: [GleapSystemTelemetry collectTelemetryForWindow: keyWindow]];
     [metaData setValue:deviceName forKey:@"deviceName"];
     [metaData setValue:deviceModel forKey:@"deviceModel"];
     [metaData setValue:deviceIdentifier forKey:@"deviceIdentifier"];
@@ -102,8 +124,10 @@
     [metaData setValue:batteryLevel forKey:@"batteryLevel"];
     [metaData setValue:phoneChargingState forKey:@"phoneChargingStatus"];
     [metaData setValue:lowPowerModeEnabled forKey:@"batterySaveMode"];
-    [metaData setValue:[diskInfo objectForKey:@"totalSpace"] forKey:@"totalDiskSpace"];
-    [metaData setValue:[diskInfo objectForKey:@"totalFreeSpace"] forKey:@"totalFreeDiskSpace"];
+    if (diskInfo != nil) {
+        [metaData setValue:[diskInfo objectForKey:@"totalSpace"] forKey:@"totalDiskSpace"];
+        [metaData setValue:[diskInfo objectForKey:@"totalFreeSpace"] forKey:@"totalFreeDiskSpace"];
+    }
     [metaData setValue:@(scaleFactor) forKey:@"devicePixelRatio"];
     [metaData setValue:@(screenWidth) forKey:@"screenWidth"];
     [metaData setValue:@(screenHeight) forKey:@"screenHeight"];
@@ -154,7 +178,6 @@
  */
 - (NSString *)getPhoneChargingState {
     UIDevice *currentDevice = [UIDevice currentDevice];
-    [currentDevice setBatteryMonitoringEnabled:YES];
     switch ([currentDevice batteryState]) {
         case UIDeviceBatteryStateCharging:
             return @"Charging";
@@ -177,7 +200,8 @@
     NSString* totalFreeSpace = @"Unknown";
     NSError *error = nil;
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-    NSDictionary *dictionary = [[NSFileManager defaultManager] attributesOfFileSystemForPath:[paths lastObject] error: &error];
+    NSString *docPath = [paths lastObject];
+    NSDictionary *dictionary = docPath != nil ? [[NSFileManager defaultManager] attributesOfFileSystemForPath:docPath error: &error] : nil;
     if (dictionary) {
         NSNumber *fileSystemSizeInBytes = [dictionary objectForKey: NSFileSystemSize];
         NSNumber *freeFileSystemSizeInBytes = [dictionary objectForKey:NSFileSystemFreeSize];
@@ -187,7 +211,7 @@
         NSURL *homePathURL = [[NSURL alloc] initFileURLWithPath: NSHomeDirectory()];
         id resourceResults = [homePathURL resourceValuesForKeys:@[NSURLVolumeAvailableCapacityForImportantUsageKey] error:nil];
         if (resourceResults[NSURLVolumeAvailableCapacityForImportantUsageKey] != nil) {
-            totalFreeSpace = [NSString stringWithFormat: @"%lld", ([resourceResults[NSURLVolumeAvailableCapacityForImportantUsageKey] longLongValue] / 1024ll / 1024ll / 1024ll)];
+            totalFreeSpace = [NSString stringWithFormat: @"%lld", ([resourceResults[NSURLVolumeAvailableCapacityForImportantUsageKey] longLongValue] / 1000ll / 1000ll / 1000ll)];
         }
     }
     

@@ -69,10 +69,11 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
 
 + (BOOL)isTrustedMessage:(WKScriptMessage *)message forPageURL:(NSString *)pageURL {
     WKFrameInfo *frame = message.frameInfo;
-    if ([self acceptsMessageFromMainFrame: frame.isMainFrame host: frame.securityOrigin.host forPageURL: pageURL]) {
+    WKSecurityOrigin *origin = frame.securityOrigin;
+    if ([self acceptsMessageFromMainFrame: frame.isMainFrame protocol: origin.protocol host: origin.host port: origin.port forPageURL: pageURL]) {
         return YES;
     }
-    NSLog(@"[GLEAP_SDK] Ignored the message %@ from %@ (%@).", message.name, frame.securityOrigin.host, frame.isMainFrame ? @"main frame" : @"subframe");
+    NSLog(@"[GLEAP_SDK] Ignored the message %@ from %@://%@ (%@).", message.name, origin.protocol, origin.host, frame.isMainFrame ? @"main frame" : @"subframe");
     return NO;
 }
 
@@ -80,13 +81,46 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
     return isMainFrame && [self isHost: host ofPageURL: pageURL];
 }
 
++ (BOOL)acceptsMessageFromMainFrame:(BOOL)isMainFrame protocol:(NSString *)protocol host:(NSString *)host port:(NSInteger)port forPageURL:(NSString *)pageURL {
+    return isMainFrame && [self isProtocol: protocol host: host port: port sameOriginAsPageURL: pageURL];
+}
+
 + (BOOL)isHost:(NSString *)host ofPageURL:(NSString *)pageURL {
     NSString *pageHost = pageURL != nil ? [NSURL URLWithString: pageURL].host : nil;
     return host.length > 0 && pageHost.length > 0 && [host caseInsensitiveCompare: pageHost] == NSOrderedSame;
 }
 
++ (BOOL)isProtocol:(NSString *)protocol host:(NSString *)host port:(NSInteger)port sameOriginAsPageURL:(NSString *)pageURL {
+    NSURL *page = pageURL != nil ? [NSURL URLWithString: pageURL] : nil;
+    if (page == nil || protocol.length == 0 || host.length == 0) {
+        return NO;
+    }
+    NSString *scheme = [protocol lowercaseString];
+    NSString *pageScheme = [page.scheme lowercaseString];
+    NSString *pageHost = page.host;
+    if (!([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"]) || pageScheme == nil || ![scheme isEqualToString: (NSString * _Nonnull)pageScheme]) {
+        return NO;
+    }
+    if (pageHost == nil || pageHost.length == 0 || [host caseInsensitiveCompare: (NSString * _Nonnull)pageHost] != NSOrderedSame) {
+        return NO;
+    }
+    NSInteger effectivePort = port > 0 ? port : ([scheme isEqualToString: @"https"] ? 443 : 80);
+    return effectivePort == [self portOfURL: page];
+}
+
 + (WKPermissionDecision)mediaCaptureDecisionForHost:(NSString *)host pageURL:(NSString *)pageURL {
     return [self isHost: host ofPageURL: pageURL] ? WKPermissionDecisionGrant : WKPermissionDecisionPrompt;
+}
+
++ (WKPermissionDecision)mediaCaptureDecisionForOrigin:(WKSecurityOrigin *)origin pageURL:(NSString *)pageURL {
+    if (origin == nil) {
+        return WKPermissionDecisionPrompt;
+    }
+    return [self mediaCaptureDecisionForProtocol: origin.protocol host: origin.host port: origin.port pageURL: pageURL];
+}
+
++ (WKPermissionDecision)mediaCaptureDecisionForProtocol:(NSString *)protocol host:(NSString *)host port:(NSInteger)port pageURL:(NSString *)pageURL {
+    return [self isProtocol: protocol host: host port: port sameOriginAsPageURL: pageURL] ? WKPermissionDecisionGrant : WKPermissionDecisionPrompt;
 }
 
 + (void)disableScrollingInWebView:(WKWebView *)webView {
@@ -152,11 +186,27 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
     @catch(id exception) {}
 }
 
++ (BOOL)isHTTPURL:(NSURL *)url {
+    NSString *scheme = [url.scheme lowercaseString];
+    return [scheme isEqualToString: @"http"] || [scheme isEqualToString: @"https"];
+}
+
 + (void)presentURLInSafari:(NSURL *)url from:(UIViewController *)presenter {
     if (url == nil) {
         return;
     }
+    if (![self isHTTPURL: url]) {
+        [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
+        return;
+    }
+#if TARGET_OS_MACCATALYST
+    [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
+#else
     @try {
+        if (presenter == nil) {
+            [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
+            return;
+        }
         SFSafariViewController *viewController = [[SFSafariViewController alloc] initWithURL: url];
         viewController.modalPresentationStyle = UIModalPresentationFormSheet;
         viewController.modalTransitionStyle = UIModalTransitionStyleCoverVertical;
@@ -164,15 +214,17 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
     } @catch (NSException *exception) {
         NSLog(@"[GLEAP_SDK] Could not open URL: %@", exception);
     }
+#endif
 }
 
 + (void)openTappedLink:(NSURL *)url from:(UIViewController *)presenter {
-    if ([url.absoluteString hasPrefix: @"mailto:"]) {
-        if ([[UIApplication sharedApplication] canOpenURL: url]) {
-            [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
-        }
-    } else {
+    if (url == nil) {
+        return;
+    }
+    if ([self isHTTPURL: url]) {
         [self presentURLInSafari: url from: presenter];
+    } else if ([[UIApplication sharedApplication] canOpenURL: url]) {
+        [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
     }
 }
 

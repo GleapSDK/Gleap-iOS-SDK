@@ -369,7 +369,17 @@ static CGFloat const kGleapMaskPadding = 3.0;
             UITextContentTypeCreditCardNumber,
         ]];
         if (@available(iOS 17.0, *)) {
-            [types addObject: UITextContentTypeCreditCardSecurityCode];
+            [types addObjectsFromArray: @[
+                UITextContentTypeCreditCardSecurityCode,
+                UITextContentTypeCreditCardExpiration,
+                UITextContentTypeCreditCardExpirationMonth,
+                UITextContentTypeCreditCardExpirationYear,
+                UITextContentTypeCreditCardName,
+                UITextContentTypeCreditCardGivenName,
+                UITextContentTypeCreditCardMiddleName,
+                UITextContentTypeCreditCardFamilyName,
+                UITextContentTypeCreditCardType,
+            ]];
         }
         sensitiveTypes = types;
     });
@@ -384,7 +394,7 @@ static CGFloat const kGleapMaskPadding = 3.0;
     if (CGRectIsEmpty(canvas) || windows.count == 0) {
         return nil;
     }
-    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : UIScreen.mainScreen.scale;
+    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : (windows.firstObject.traitCollection.displayScale > 0 ? windows.firstObject.traitCollection.displayScale : 1.0);
     UIGraphicsImageRendererFormat *format = [[UIGraphicsImageRendererFormat alloc] init];
     format.scale = [self pixelScaleForCanvasSize: canvas.size screenScale: screenScale maxLongEdge: maxLongEdge];
     format.opaque = YES;

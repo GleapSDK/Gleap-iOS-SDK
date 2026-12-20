@@ -8,6 +8,7 @@
 #import "GleapSession.h"
 #import "GleapInternal.h"
 #import "GleapCore.h"
+#import "GleapUIHelper.h"
 
 @implementation GleapSession
 
@@ -32,10 +33,11 @@
 - (NSDictionary *)widgetDictionary {
     NSMutableDictionary *data = [[self toDictionary] mutableCopy];
     if ([self hasFileAccess]) {
-        NSISO8601DateFormatter *formatter = [[NSISO8601DateFormatter alloc] init];
-        formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
         [data setObject: self.fileAccessToken forKey: @"fileAccessToken"];
-        [data setObject: [formatter stringFromDate: self.fileAccessExpiresAt] forKey: @"fileAccessExpiresAt"];
+        NSDate *expiresAt = self.fileAccessExpiresAt;
+        if (expiresAt != nil) {
+            [data setObject: [GleapUIHelper getJSStringForNSDate: (NSDate * _Nonnull)expiresAt] forKey: @"fileAccessExpiresAt"];
+        }
     }
     return data;
 }

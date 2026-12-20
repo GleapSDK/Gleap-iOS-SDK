@@ -16,6 +16,7 @@
 //
 
 #import "GleapConsoleLogHelper.h"
+#import "GleapConsoleLogScrubber.h"
 #import "GleapUIHelper.h"
 #import "GleapWidgetManager.h"
 #import <OSLog/OSLog.h>
@@ -82,6 +83,21 @@ static BOOL GleapDebuggerAttached(void) {
 
 @implementation GleapConsoleLogHelper
 
+@synthesize consoleLogDisabled = _consoleLogDisabled;
+
+- (bool)consoleLogDisabled {
+    os_unfair_lock_lock(&gleapConsoleLock);
+    bool disabled = _consoleLogDisabled;
+    os_unfair_lock_unlock(&gleapConsoleLock);
+    return disabled;
+}
+
+- (void)setConsoleLogDisabled:(bool)consoleLogDisabled {
+    os_unfair_lock_lock(&gleapConsoleLock);
+    _consoleLogDisabled = consoleLogDisabled;
+    os_unfair_lock_unlock(&gleapConsoleLock);
+}
+
 /*
  Returns a shared instance (singleton).
  */
@@ -136,6 +152,7 @@ static BOOL GleapDebuggerAttached(void) {
 }
 
 + (NSDictionary *)entryWithMessage:(NSString *)message priority:(NSString *)priority date:(NSDate *)date {
+    message = [GleapConsoleLogScrubber scrubLine: message];
     NSUInteger maxLength = [priority isEqualToString: @"ERROR"] ? kGleapMaxErrorLogLength : kGleapMaxLogLength;
     if (message.length > maxLength) {
         // Cut before the character that crosses the limit, never inside an emoji or surrogate pair.
@@ -165,7 +182,7 @@ static BOOL GleapDebuggerAttached(void) {
 - (NSArray *)getBufferedConsoleLogs {
     os_unfair_lock_lock(&gleapConsoleLock);
     NSMutableArray *logs = [NSMutableArray arrayWithArray: self.consoleLog];
-    if (!self.consoleLogDisabled) {
+    if (!_consoleLogDisabled) {
         [logs addObjectsFromArray: self.capturedLines];
     }
     os_unfair_lock_unlock(&gleapConsoleLock);
@@ -339,6 +356,7 @@ static BOOL GleapDebuggerAttached(void) {
     fcntl(readFd, F_SETFD, FD_CLOEXEC);
     fcntl(writeFd, F_SETFD, FD_CLOEXEC);
     fcntl(originalFd, F_SETFD, FD_CLOEXEC);
+    fcntl(originalFd, F_SETNOSIGPIPE, 1);
 
     fflush(targetFd == STDOUT_FILENO ? stdout : stderr);
     if (dup2(writeFd, targetFd) < 0) {
@@ -348,7 +366,7 @@ static BOOL GleapDebuggerAttached(void) {
         return NO;
     }
     close(writeFd);
-    if (targetFd == STDOUT_FILENO) {
+    if (targetFd == STDOUT_FILENO && stdout != NULL && fileno(stdout) == STDOUT_FILENO) {
         // A pipe makes stdout fully buffered: print() lines would sit in the buffer.
         setvbuf(stdout, NULL, _IOLBF, 0);
     }
@@ -383,6 +401,10 @@ static BOOL GleapDebuggerAttached(void) {
                 break;
             }
         }
+    });
+    dispatch_source_set_cancel_handler(source, ^{
+        close(readFd);
+        close(originalFd);
     });
     dispatch_resume(source);
     [self.captureSources addObject: source];

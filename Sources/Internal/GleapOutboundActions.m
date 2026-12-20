@@ -19,24 +19,48 @@
 }
 
 + (void)performAction:(NSString *)name data:(id)data {
+    if (![name isKindOfClass: [NSString class]]) {
+        return;
+    }
+    if ([name isEqualToString: @"open-url"]) {
+        if ([data isKindOfClass: [NSString class]]) {
+            [Gleap handleURL: (NSString *)data];
+        }
+        return;
+    }
+    if (![data isKindOfClass: [NSDictionary class]]) {
+        return;
+    }
+    NSDictionary *dict = (NSDictionary *)data;
     if ([name isEqualToString: @"start-conversation"]) {
-        [Gleap startBot: [data objectForKey: @"botId"] showBackButton: YES];
-    } else if ([name isEqualToString: @"open-url"]) {
-        [Gleap handleURL: (NSString *)data];
+        id botId = dict[@"botId"];
+        [Gleap startBot: [botId isKindOfClass: [NSString class]] ? botId : nil showBackButton: YES];
     } else if ([name isEqualToString: @"show-form"]) {
-        [Gleap startFeedbackFlow: [data objectForKey: @"formId"] showBackButton: YES];
+        id formId = dict[@"formId"];
+        [Gleap startFeedbackFlow: [formId isKindOfClass: [NSString class]] ? formId : nil showBackButton: YES];
     } else if ([name isEqualToString: @"show-survey"]) {
         GleapSurveyFormat format = SURVEY;
-        if ([[data objectForKey: @"surveyFormat"] isEqualToString: @"survey_full"]) {
+        id surveyFormat = dict[@"surveyFormat"];
+        if ([surveyFormat isKindOfClass: [NSString class]] && [surveyFormat isEqualToString: @"survey_full"]) {
             format = SURVEY_FULL;
         }
-        [Gleap showSurvey: [data objectForKey: @"formId"] andFormat: format];
+        id formId = dict[@"formId"];
+        [Gleap showSurvey: [formId isKindOfClass: [NSString class]] ? formId : nil andFormat: format];
     } else if ([name isEqualToString: @"show-news-article"]) {
-        [Gleap openNewsArticle: [data objectForKey: @"articleId"] andShowBackButton: NO];
+        id articleId = dict[@"articleId"];
+        if ([articleId isKindOfClass: [NSString class]]) {
+            [Gleap openNewsArticle: articleId andShowBackButton: NO];
+        }
     } else if ([name isEqualToString: @"show-help-article"]) {
-        [Gleap openHelpCenterArticle: [data objectForKey: @"articleId"] andShowBackButton: NO];
+        id articleId = dict[@"articleId"];
+        if ([articleId isKindOfClass: [NSString class]]) {
+            [Gleap openHelpCenterArticle: articleId andShowBackButton: NO];
+        }
     } else if ([name isEqualToString: @"show-checklist"]) {
-        [Gleap startChecklist: [data objectForKey: @"checklistId"] andShowBackButton: NO];
+        id checklistId = dict[@"checklistId"];
+        if ([checklistId isKindOfClass: [NSString class]]) {
+            [Gleap startChecklist: checklistId andShowBackButton: NO];
+        }
     }
 }
 

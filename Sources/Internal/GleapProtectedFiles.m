@@ -68,7 +68,11 @@ GLEAP_INTERNAL
         return nil;
     }
     NSString *path = file.percentEncodedPath ?: @"";
-    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern: @"^(?:/files)?/af/([a-f0-9]{24})$" options: 0 error: nil];
+    static NSRegularExpression *pattern = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        pattern = [NSRegularExpression regularExpressionWithPattern: @"^(?:/files)?/af/([a-f0-9]{24})$" options: 0 error: nil];
+    });
     NSTextCheckingResult *match = [pattern firstMatchInString: path options: 0 range: NSMakeRange(0, path.length)];
     return match != nil ? [path substringWithRange: [match rangeAtIndex: 1]] : nil;
 }

@@ -11,6 +11,7 @@
 #import "GleapExternalDataHelper.h"
 #import "GleapHttpTrafficRecorder.h"
 #import "GleapMetaDataHelper.h"
+#import "GleapMetaDataHelper+Internal.h"
 #import "GleapReplayHelper.h"
 #import "GleapUIHelper.h"
 #import "GleapUploadManager.h"
@@ -53,7 +54,7 @@ static NSTimeInterval const kGleapUnifiedLogDeadline = 5.0;
     // Environment data reads UIKit: main queue. Disabled env data is not collected at all, as for reports.
     @try {
         if (collect[@"metaData"].boolValue && ![GleapMetaDataHelper sharedInstance].envDataDisabled) {
-            NSDictionary *metaData = [[GleapMetaDataHelper sharedInstance] getMetaData];
+            NSDictionary *metaData = [[GleapMetaDataHelper sharedInstance] getMetaDataIncludingDiskSpace: NO];
             if (metaData.count > 0) {
                 bundle[@"metaData"] = metaData;
             }

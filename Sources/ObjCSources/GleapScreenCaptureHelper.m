@@ -1,6 +1,9 @@
 #import "GleapScreenCaptureHelper.h"
 #import "GleapWindowChecker.h"
 #import "GleapCore.h"
+#include <math.h>
+
+static double const kGleapMaxScreenshotBytes = 100.0 * 1024.0 * 1024.0;
 
 @implementation GleapScreenCaptureHelper
 
@@ -45,21 +48,18 @@
             return nil;
         }
         
-        // Check available memory before proceeding
-        if (![self hasEnoughMemoryForScreenshot:screenSize]) {
-            NSLog(@"Gleap: Insufficient memory for screenshot");
-            return nil;
-        }
-        
+        // Compute a scale that stays within the memory budget (smoothly downscaling on 4K/5K displays).
+        CGFloat captureScale = [self captureScaleForWindow:keyWindow size:screenSize];
+
         // Try primary capture method
-        UIImage *capturedImage = [self performPrimaryCaptureForWindow:keyWindow withSize:screenSize];
+        UIImage *capturedImage = [self performPrimaryCaptureForWindow:keyWindow withSize:screenSize scale:captureScale];
         
         // If primary method fails and we have retries left, try alternative methods
         if (!capturedImage && retryCount > 0) {
             NSLog(@"Gleap: Primary capture failed, trying alternative method (retries left: %ld)", (long)retryCount);
             
             // Try alternative capture method
-            capturedImage = [self performAlternativeCaptureForWindow:keyWindow withSize:screenSize];
+            capturedImage = [self performAlternativeCaptureForWindow:keyWindow withSize:screenSize scale:captureScale];
             
             // If still failing, retry with reduced count
             if (!capturedImage) {
@@ -97,24 +97,30 @@
     return nil;
 }
 
-+ (BOOL)hasEnoughMemoryForScreenshot:(CGSize)size {
-    // Calculate approximate memory needed (4 bytes per pixel for RGBA)
-    CGFloat scale = [UIScreen mainScreen].scale;
-    NSUInteger bytesNeeded = (NSUInteger)(size.width * scale * size.height * scale * 4);
-    
-    // Check if we need more than 100MB (arbitrary threshold)
-    if (bytesNeeded > 100 * 1024 * 1024) {
-        NSLog(@"Gleap: Screenshot would require too much memory: %lu bytes", (unsigned long)bytesNeeded);
-        return NO;
++ (CGFloat)captureScaleForWindow:(UIWindow *)window size:(CGSize)size {
+    CGFloat baseScale = window.traitCollection.displayScale;
+    if (baseScale <= 0.0) {
+        baseScale = window.windowScene.screen.scale;
     }
-    
-    return YES;
+    if (baseScale <= 0.0) {
+        baseScale = 1.0;
+    }
+    double pixelArea = (double)size.width * (double)size.height;
+    if (pixelArea <= 0.0) {
+        return baseScale;
+    }
+    double bytesAtBaseScale = pixelArea * (double)baseScale * (double)baseScale * 4.0;
+    if (bytesAtBaseScale <= kGleapMaxScreenshotBytes) {
+        return baseScale;
+    }
+    double maxScale = sqrt(kGleapMaxScreenshotBytes / (pixelArea * 4.0));
+    return (CGFloat)MAX(0.1, MIN((double)baseScale, maxScale));
 }
 
-+ (UIImage *)performPrimaryCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize {
++ (UIImage *)performPrimaryCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize scale:(CGFloat)scale {
     @try {
         UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-        format.scale = [UIScreen mainScreen].scale;
+        format.scale = scale;
         format.opaque = NO; // Allow transparency
         
         UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];
@@ -141,7 +147,7 @@
     }
 }
 
-+ (UIImage *)performAlternativeCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize {
++ (UIImage *)performAlternativeCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize scale:(CGFloat)scale {
     @try {
         // Alternative method: render the window's layer instead of the view hierarchy.
         // An empty size gets no image, as the old bitmap context gave none.
@@ -149,7 +155,7 @@
             return nil;
         }
         UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
-        format.scale = [UIScreen mainScreen].scale;
+        format.scale = scale;
         format.opaque = NO;
         format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
         UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];

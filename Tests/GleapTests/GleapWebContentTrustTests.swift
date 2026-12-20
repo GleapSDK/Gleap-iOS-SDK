@@ -93,4 +93,33 @@ final class GleapWebContentTrustTests: XCTestCase {
         sessions.currentSession = nil
         XCTAssertFalse(second === store(), "a cleared identity gets a new store")
     }
+
+    func testFullOriginChecksRejectSchemeDowngradeAndPortMismatch() throws {
+        typealias AcceptsOrigin = @convention(c) (AnyClass, Selector, Bool, NSString?, NSString?, Int, NSString?) -> Bool
+        typealias MediaOrigin = @convention(c) (AnyClass, Selector, NSString?, NSString?, Int, NSString?) -> Int
+
+        let support: AnyClass = try webViewSupport()
+        let acceptSel = NSSelectorFromString("acceptsMessageFromMainFrame:protocol:host:port:forPageURL:")
+        let acceptMethod = try XCTUnwrap(class_getClassMethod(support, acceptSel))
+        let acceptFn = unsafeBitCast(method_getImplementation(acceptMethod), to: AcceptsOrigin.self)
+
+        let mediaSel = NSSelectorFromString("mediaCaptureDecisionForProtocol:host:port:pageURL:")
+        let mediaMethod = try XCTUnwrap(class_getClassMethod(support, mediaSel))
+        let mediaFn = unsafeBitCast(method_getImplementation(mediaMethod), to: MediaOrigin.self)
+
+        let frameUrl = "https://messenger-app.gleap.io/appnew" as NSString
+        XCTAssertTrue(acceptFn(support, acceptSel, true, "https", "messenger-app.gleap.io", 0, frameUrl))
+        XCTAssertTrue(acceptFn(support, acceptSel, true, "https", "messenger-app.gleap.io", 443, frameUrl))
+        XCTAssertFalse(acceptFn(support, acceptSel, true, "http", "messenger-app.gleap.io", 80, frameUrl), "scheme downgrade rejected")
+        XCTAssertFalse(acceptFn(support, acceptSel, true, "https", "messenger-app.gleap.io", 8443, frameUrl), "port mismatch rejected")
+        XCTAssertFalse(acceptFn(support, acceptSel, false, "https", "messenger-app.gleap.io", 443, frameUrl), "subframe rejected")
+
+        let localUrl = "http://localhost:8765/frame" as NSString
+        XCTAssertTrue(acceptFn(support, acceptSel, true, "http", "localhost", 8765, localUrl))
+        XCTAssertFalse(acceptFn(support, acceptSel, true, "http", "localhost", 8766, localUrl))
+
+        XCTAssertEqual(WKPermissionDecision(rawValue: mediaFn(support, mediaSel, "https", "messenger-app.gleap.io", 443, frameUrl)), .grant)
+        XCTAssertEqual(WKPermissionDecision(rawValue: mediaFn(support, mediaSel, "http", "messenger-app.gleap.io", 80, frameUrl)), .prompt)
+        XCTAssertEqual(WKPermissionDecision(rawValue: mediaFn(support, mediaSel, "https", "messenger-app.gleap.io", 8443, frameUrl)), .prompt)
+    }
 }

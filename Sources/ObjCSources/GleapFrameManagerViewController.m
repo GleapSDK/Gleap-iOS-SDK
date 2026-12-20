@@ -402,13 +402,11 @@ GLEAP_INTERNAL
 
 #pragma mark - Messages from the widget
 
-- (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message
-{
-    if (![message.name isEqualToString: @"gleapCallback"] || ![GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.frameUrl]) {
-        return;
-    }
-    NSString *name = [message.body objectForKey: @"name"];
-    id messageData = [message.body objectForKey: @"data"];
+- (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message {
+    if (![message.name isEqualToString: @"gleapCallback"] || ![GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.frameUrl] || ![message.body isKindOfClass: [NSDictionary class]]) { return; }
+    NSDictionary *body = (NSDictionary *)message.body;
+    NSString *name = [body[@"name"] isKindOfClass: [NSString class]] ? body[@"name"] : nil;
+    id messageData = body[@"data"];
     
     if ([name isEqualToString: @"ping"]) {
         [self widgetDidConnect];
@@ -797,20 +795,17 @@ GLEAP_INTERNAL
 
 - (void)sendScreenshotUpdate {
     UIImage *screenshot = [GleapScreenshotManager getScreenshot];
-    if (screenshot == nil) {
-        return;
-    }
-    
-    @try
-    {
-        NSData *data = UIImagePNGRepresentation(screenshot);
-        NSString *base64Data = [data base64EncodedStringWithOptions: 0];
-        [self sendMessageWithData: @{
-            @"name": @"screenshot-update",
-            @"data": [NSString stringWithFormat: @"data:image/png;base64,%@", base64Data]
-        }];
-    }
-    @catch(id exception) {}
+    if (screenshot == nil) { return; }
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @try {
+            NSData *data = UIImagePNGRepresentation(screenshot);
+            NSString *base64Data = [data base64EncodedStringWithOptions: 0];
+            if (base64Data.length > 0) {
+                [weakSelf sendMessageWithData: @{ @"name": @"screenshot-update", @"data": [NSString stringWithFormat: @"data:image/png;base64,%@", base64Data] }];
+            }
+        } @catch(id exception) {}
+    });
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {

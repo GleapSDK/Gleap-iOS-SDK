@@ -119,18 +119,19 @@ static CGFloat lastReportedBannerHeight = 0;
 {
     // The banner's own page gets camera and microphone without asking; any other origin (for
     // example an embedded third-party frame) gets the system prompt.
-    decisionHandler([GleapWebViewSupport mediaCaptureDecisionForHost: origin.host pageURL: Gleap.sharedInstance.bannerUrl]);
+    decisionHandler([GleapWebViewSupport mediaCaptureDecisionForOrigin: origin pageURL: Gleap.sharedInstance.bannerUrl]);
 }
 
 - (void)sendMessageWithData:(NSDictionary *)data {
-    [GleapWebViewSupport sendMessage: data toFunction: @"appMessage" inWebView: self.webView];
+    [GleapWebViewSupport sendMessage: data toFunction: @"appMessage" inWebView: self.webView onlyOnPage: Gleap.sharedInstance.bannerUrl];
 }
 
 - (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message
 {
-    if ([message.name isEqualToString: @"gleapBannerCallback"] && [GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.bannerUrl]) {
-        NSString *name = [message.body objectForKey: @"name"];
-        NSDictionary *messageData = [message.body objectForKey: @"data"];
+    if ([message.name isEqualToString: @"gleapBannerCallback"] && [GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.bannerUrl] && [message.body isKindOfClass: [NSDictionary class]]) {
+        NSDictionary *body = (NSDictionary *)message.body;
+        NSString *name = [body[@"name"] isKindOfClass: [NSString class]] ? body[@"name"] : nil;
+        id messageData = body[@"data"];
         
         if ([name isEqualToString: @"banner-loaded"]) {
             [self sendMessageWithData: @{
@@ -153,10 +154,10 @@ static CGFloat lastReportedBannerHeight = 0;
             } completion:^(BOOL finished) {}];
         }
         
-        if ([name isEqualToString: @"banner-height"]) {
+        if ([name isEqualToString: @"banner-height"] && [messageData isKindOfClass: [NSDictionary class]]) {
             // Update banner height.
-            if (self.heightConstraint != nil) {
-                self.heightConstraint.constant = [[messageData objectForKey: @"height"] floatValue];
+            if (self.heightConstraint != nil && [messageData[@"height"] isKindOfClass: [NSNumber class]]) {
+                self.heightConstraint.constant = [messageData[@"height"] floatValue];
                 [self layoutIfNeeded];
             }
         }
@@ -195,8 +196,17 @@ static CGFloat lastReportedBannerHeight = 0;
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigationAction.request.URL;
     if (navigationAction.navigationType == WKNavigationTypeLinkActivated) {
-        [GleapWebViewSupport openTappedLink: navigationAction.request.URL from: [GleapUIHelper getTopMostViewController]];
+        [GleapWebViewSupport openTappedLink: url from: [GleapUIHelper getTopMostViewController]];
+        return decisionHandler(WKNavigationActionPolicyCancel);
+    }
+
+    if (navigationAction.targetFrame.isMainFrame && ![GleapWebViewSupport isURL: url sameOriginAsPageURL: Gleap.sharedInstance.bannerUrl]) {
+        NSString *scheme = [url.scheme lowercaseString];
+        if ([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"] || [scheme isEqualToString: @"mailto"]) {
+            [GleapWebViewSupport openTappedLink: url from: [GleapUIHelper getTopMostViewController]];
+        }
         return decisionHandler(WKNavigationActionPolicyCancel);
     }
     

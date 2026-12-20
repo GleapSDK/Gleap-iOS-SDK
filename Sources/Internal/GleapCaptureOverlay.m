@@ -915,7 +915,7 @@ static CGPoint GleapCenterForNormalizedPosition(CGPoint position, CGSize size, C
 
 // On whole pixels, so the bar never renders blurred between them.
 - (CGPoint)pixelAlignedCenter:(CGPoint)center size:(CGSize)size {
-    CGFloat scale = self.view.window.screen.scale ?: UIScreen.mainScreen.scale;
+    CGFloat scale = self.traitCollection.displayScale > 0 ? self.traitCollection.displayScale : 1.0;
     CGFloat x = round((center.x - size.width / 2.0) * scale) / scale;
     CGFloat y = round((center.y - size.height / 2.0) * scale) / scale;
     return CGPointMake(x + size.width / 2.0, y + size.height / 2.0);
@@ -1023,8 +1023,8 @@ static CGPoint GleapCenterForNormalizedPosition(CGPoint position, CGSize size, C
 - (void)keyboardWillChangeFrame:(NSNotification *)notification {
     GleapCaptureGuarded(^{
         CGRect endFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-        UIScreen *screen = self.view.window.windowScene.screen ?: UIScreen.mainScreen;
-        CGRect keyboard = [self.view convertRect: endFrame fromCoordinateSpace: screen.coordinateSpace];
+        id<UICoordinateSpace> space = self.view.window.windowScene.screen.coordinateSpace ?: self.view.window.screen.coordinateSpace;
+        CGRect keyboard = space != nil ? [self.view convertRect: endFrame fromCoordinateSpace: space] : CGRectNull;
         CGRect overlap = CGRectIntersection(keyboard, self.view.bounds);
         // Only a keyboard docked at the bottom moves the bar (a floating or split one does not).
         BOOL docked = !CGRectIsNull(overlap) && !CGRectIsEmpty(overlap) && CGRectGetMaxY(keyboard) >= CGRectGetMaxY(self.view.bounds) - 1;
@@ -1517,9 +1517,9 @@ GLEAP_INTERNAL
     [self updateButtonRowLayout];
 }
 
-// iPhone: the two buttons fill the row; iPad: they sit on the right.
+// Compact width: the two buttons fill the row; Regular width: they sit on the right.
 - (void)updateButtonRowLayout {
-    BOOL wide = self.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad && self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular;
+    BOOL wide = self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular;
     self.buttonRow.distribution = wide ? UIStackViewDistributionFill : UIStackViewDistributionFillEqually;
     self.buttonRowLeading.active = !wide;
 }
