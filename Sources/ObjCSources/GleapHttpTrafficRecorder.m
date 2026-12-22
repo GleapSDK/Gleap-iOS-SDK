@@ -573,6 +573,10 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
             return [GleapHttpTrafficFormatting bodyStringForData: record.responseBody contentType: record.responseContentType totalBytes: record.responseBytes];
         case GleapBodyStateUnknown:
         default:
+            // These answers never have a body, so nothing is missing.
+            if (record.status == 204 || record.status == 304 || [record.method isEqualToString: @"HEAD"]) {
+                return @"";
+            }
             return [GleapHttpTrafficFormatting notCapturedBodyPlaceholder];
     }
 }

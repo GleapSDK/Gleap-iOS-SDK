@@ -113,7 +113,9 @@ static NSString *const kGleapBodyNotCaptured = @"[body not captured]";
     if (text == nil && knownText) {
         text = [[NSString alloc] initWithData:bytes encoding:NSISOLatin1StringEncoding];
     }
-    if (text == nil) {
+    // Without a content type, NUL bytes tell a binary body whose bytes happen to be valid UTF-8.
+    BOOL untypedBinary = !knownText && memchr(bytes.bytes, 0, bytes.length) != NULL;
+    if (text == nil || untypedBinary) {
         return kGleapBodyBinary;
     }
     if (totalBytes > bytes.length) {
