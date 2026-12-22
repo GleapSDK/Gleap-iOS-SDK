@@ -98,4 +98,12 @@ final class GleapFeedbackButtonTests: XCTestCase {
         context.draw(image, in: CGRect(origin: origin, size: CGSize(width: image.width, height: image.height)))
         return pixel[0..<3].map { $0 > 127 ? 255 : 0 }
     }
+
+    /// A color the SDK cannot read must not make the button or the header invisible.
+    func testAColorThatCannotBeReadIsBlackAndNotInvisible() {
+        for value in ["rgb(12, 34, 56)", "transparent", "#"] {
+            XCTAssertEqual(GleapUIHelper.color(fromHexString: value), UIColor(red: 0, green: 0, blue: 0, alpha: 1), value)
+        }
+        XCTAssertEqual(GleapUIHelper.color(fromHexString: "#485BFF"), UIColor(red: 72 / 255, green: 91 / 255, blue: 1, alpha: 1))
+    }
 }

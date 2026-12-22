@@ -74,4 +74,14 @@ final class GleapEnvDataTests: XCTestCase {
         XCTAssertNil(metaData?["deviceName"])
         XCTAssertNotNil(metaData?["deviceModel"])
     }
+
+    /// The size of the screen, not of the window, and never 0: a silent report can be sent while
+    /// the app has no key window.
+    func testTheScreenSizeIsKnownWithoutAKeyWindow() throws {
+        let metaData = GleapMetaDataHelper.sharedInstance().getMetaData()
+
+        XCTAssertEqual(metaData["screenWidth"] as? Double, Double(UIScreen.main.bounds.width))
+        XCTAssertEqual(metaData["screenHeight"] as? Double, Double(UIScreen.main.bounds.height))
+        XCTAssertEqual(metaData["devicePixelRatio"] as? Double, Double(UIScreen.main.scale))
+    }
 }
