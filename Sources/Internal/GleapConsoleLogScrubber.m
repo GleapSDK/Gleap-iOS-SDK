@@ -62,6 +62,18 @@ GLEAP_INTERNAL
                     @"\\\\.|[^'\\\\\\r\\n])*'?|\\\\\"[^\"\\\\\\r\\n]*(?:\\\\\")?|[^\\s\"'&,;}\\])\\[{\\\\]+)"
                         options:NSRegularExpressionCaseInsensitive
                        template:nil],
+            // "token" alone also names parser tokens and counts, and "Failed to get token: IOException"
+            // is no credential: its value is masked from 6 characters with a digit, in quotes also from
+            // 16 characters without one. An address stays readable.
+            [GleapConsoleScrubRule
+                ruleWithPattern:
+                    @"((?:^|[^A-Za-z0-9_-])token)(\\\\?[\"']?\\s*[:=]\\s*)(?!\\\\?[\"']?(?:undefined|null|true|"
+                    @"false|nil|none|nan)\\b)(?!\\\\?[\"']?https?://)(?=\\\\?[\"'][A-Za-z0-9._~+/=:|%-]{16}|"
+                    @"\\\\?[\"']?(?=[A-Za-z0-9._~+/=:|%-]{6})[A-Za-z0-9._~+/=:|%-]{0,63}[0-9])(\"(?:\\\\.|[^\"\\\\"
+                    @"\\r\\n])*\"?|'(?:\\\\.|[^'\\\\\\r\\n])*'?|\\\\\"[^\"\\\\\\r\\n]*(?:\\\\\")?|[^\\s\"'&,;}"
+                    @"\\])\\[{\\\\]+)"
+                        options:NSRegularExpressionCaseInsensitive
+                       template:nil],
             [GleapConsoleScrubRule
                 ruleWithPattern:@"(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\\.eyJ[A-Za-z0-9_-]{4,}(?:\\.[A-Za-z0-9_-]*)?"
                         options:0

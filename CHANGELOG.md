@@ -1,3 +1,6 @@
+## Unreleased
+Changed: console logs in reports also mask a value named only `token`, such as `token=abc123` or `{"token":"abc123"}`. Lines such as `Unexpected token: }`, `token: 5` and `Failed to get token: IOException` stay readable.
+
 ## 19.13.0
 Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
 
