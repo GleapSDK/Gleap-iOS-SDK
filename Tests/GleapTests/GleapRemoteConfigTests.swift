@@ -130,6 +130,21 @@ final class GleapRemoteConfigTests: GleapNetworkTestCase {
         XCTAssertTrue(overlay.showButton, "showFeedbackButton wins over the config")
     }
 
+    /// Projects from before the setting existed have no position: the button stuck to the left edge.
+    func testAButtonWithoutAPositionGoesToTheBottomRight() {
+        for config in [["color": "#485BFF"], ["feedbackButtonPosition": NSNull()]] as [[String: Any]] {
+            load(config)
+            let window = UIWindow(frame: UIScreen.main.bounds)
+            let button = GleapFeedbackButton(frame: .zero)
+            window.addSubview(button)
+            button.applyConfig()
+            window.layoutIfNeeded()
+
+            XCTAssertEqual(button.frame.maxX, window.bounds.maxX - 20, accuracy: 0.5, "\(config)")
+            XCTAssertEqual(button.frame.maxY, window.bounds.maxY - window.safeAreaInsets.bottom - 20, accuracy: 0.5, "\(config)")
+        }
+    }
+
     func testTheAppIsToldOnceThatTheConfigLoaded() {
         load(["enableReplays": false])
         XCTAssertTrue(waitUntil { self.spy.calls("initialized").count == 1 })

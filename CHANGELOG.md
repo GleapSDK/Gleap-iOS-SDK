@@ -5,6 +5,8 @@ Changed: console logs in reports also mask a value named only `token`, such as `
 
 Fixed: a password, token or other secret printed from a Swift optional, such as `password: Optional("...")`, is masked. Before, its value stayed readable.
 
+Fixed: the chat button and the notifications show at the bottom right when the project has no button position saved, as on the web. Before, the button stuck to the left edge.
+
 ## 19.13.0
 Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
 
