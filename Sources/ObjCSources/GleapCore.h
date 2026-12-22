@@ -785,9 +785,8 @@ typedef void (^GleapUserJwtProvider)(void (^completion)(NSString * _Nullable tok
 + (void)setRemoteLogCollectionEnabled:(BOOL)enabled;
 
 /**
- * Blacks out a view (for example one that shows personal data) in bug report screenshots, app replays, and the
- * screenshots and screen recordings of capture requests. Secure text fields, one-time code and card number fields
- * are masked automatically.
+ * Blacks out a view (for example one that shows personal data) in every screenshot, recording and replay the SDK
+ * takes. Secure text fields, one-time code and card number fields are masked automatically.
  * The SDK keeps a weak reference: the mask ends with the view, or with unmaskView:.
  * @author Gleap
  *
