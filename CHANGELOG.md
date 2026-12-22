@@ -35,6 +35,8 @@ Fixed: a banner that finished loading while the widget was open appeared over th
 
 Fixed: a banner no longer appears before its content has loaded, a modal no longer comes back while it closes, and the classic button stays hidden while message cards are shown.
 
+Changed: a protected file whose name has an extension opens without asking iOS for its type first, which was slow right after the system started.
+
 ## 19.12.0
 All Gleap SDKs now share one version number; this release follows 19.5.1. It is not on CocoaPods trunk, which is read-only since December 2, 2026: use Swift Package Manager, or `pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'` in your Podfile.
 
