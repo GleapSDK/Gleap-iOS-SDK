@@ -27,11 +27,10 @@
 #import "GleapProtectedFiles.h"
 #import <objc/runtime.h>
 
-// How long we may take to answer the widget's `collect-ticket-data` request.
-// The widget drops the whole payload once its own timeout elapses, so this stays
-// comfortably below it (see CommunicationManager.sendMessageWithResolver in the
-// messenger).
-static NSTimeInterval const kGleapCollectTicketDataDeadline = 0.4;
+// How long we may take to answer the widget's `collect-ticket-data` request. The widget waits 3 s
+// for an app and then drops the whole payload; reading the unified log takes 0.7 s and more, so a
+// shorter limit leaves os_log and Logger lines out of every ticket.
+static NSTimeInterval const kGleapCollectTicketDataDeadline = 2.0;
 
 // A survey's loading view stays until its page shows something, at the latest this long after the
 // page connected (the messenger shows its own loading view 1 s after it got the survey).
@@ -527,13 +526,13 @@ GLEAP_INTERNAL
 }
 
 - (void)replyWithTicketData {
-    // The widget waits a fixed, short time for this reply and silently
+    // The widget waits a fixed time for this reply and silently
     // creates the ticket with NO data at all when it is late — not just
     // without console logs, but without environment data, custom data and
     // tags too. So nothing here may block on slow collection: everything
     // except the console log is read from memory and is instant, and the
-    // logs (OSLogStore, regularly slower than the widget will wait) are
-    // collected under a deadline and dropped when they miss it.
+    // unified log (OSLogStore, slow on a busy app) is read under a
+    // deadline and left out when it misses it.
     GleapFeedback *feedback = [[GleapFeedback alloc] init];
     __weak typeof(self) weakSelf = self;
     [feedback prepareDataWithDeadline: kGleapCollectTicketDataDeadline completion:^{

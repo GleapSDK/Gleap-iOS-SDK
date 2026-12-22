@@ -22,7 +22,7 @@
 #import "GleapAPIClient.h"
 
 // How long a report waits for the unified log before it is sent without it.
-static NSTimeInterval const kGleapReportConsoleLogDeadline = 1.0;
+static NSTimeInterval const kGleapReportConsoleLogDeadline = 2.0;
 
 @implementation GleapFeedback
 
