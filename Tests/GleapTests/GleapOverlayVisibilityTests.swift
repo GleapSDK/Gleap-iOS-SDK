@@ -63,6 +63,18 @@ final class GleapOverlayVisibilityTests: XCTestCase {
         }
     }
 
+    func testAModalThatFadesOutDoesNotComeBack() {
+        let modal = GleapModal(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        modal.uiOverlayViewController = overlay
+        overlay.modal = modal
+        overlay.updateUI()
+        XCTAssertEqual(modal.alpha, 1)
+
+        modal.perform(NSSelectorFromString("hideModal"))
+        overlay.updateUI()
+        XCTAssertEqual(modal.alpha, 0, "a refresh while it fades out")
+    }
+
     func testTheClassicTabStaysAwayWhileMessageCardsAreShown() {
         for (position, alphaWithCards) in [("BUTTON_CLASSIC", 0), ("BUTTON_CLASSIC_LEFT", 0), ("BUTTON_CLASSIC_BOTTOM", 0), ("BOTTOM_RIGHT", 1)] {
             GleapConfigHelper.sharedInstance().config = ["feedbackButtonPosition": position, "buttonLogo": "file:///no-logo"]
