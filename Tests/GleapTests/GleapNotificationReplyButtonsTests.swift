@@ -252,23 +252,43 @@ final class GleapNotificationReplyButtonsTests: GleapNetworkTestCase {
 
     func testAnAnswerThatTakesTooLongCompletesOnceAtTheTimeout() throws {
         installSession()
-        // The stub holds the answer back longer than the timeout, on the loading thread.
+        // The stub holds the answer back, on the loading thread, until the test lets it go.
+        let letAnswerGo = DispatchSemaphore(value: 0)
+        defer { letAnswerGo.signal() }
         GleapStubURLProtocol.stub("POST", Self.answerPath) { _ in
-            Thread.sleep(forTimeInterval: 1.5)
+            letAnswerGo.wait()
             return .json(["success": true])
         }
         let calls = GleapBox<Int>()
+        let callsWhileHeld = GleapBox<Int>()
         let (cls, selector, imp) = try classMethod("sendAnswerWithShareToken:buttonId:timeout:completion:")
-        let started = Date()
 
         unsafeBitCast(imp, to: SendAnswerWithTimeout.self)(cls, selector, "share-1", "b1", 0.3) {
             calls.value = (calls.value ?? 0) + 1
         }
+        // Read by a later timer of the same queue, not by the clock: a stalled main thread runs both late, in this order.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { callsWhileHeld.value = calls.value ?? 0 }
 
-        XCTAssertTrue(waitUntil { calls.value == 1 })
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.4, "completed at the timeout, not with the late answer")
-        // Past the late answer: it must not complete a second time.
-        spin(2.0)
-        XCTAssertEqual(calls.value, 1)
+        XCTAssertTrue(waitUntil { callsWhileHeld.value != nil })
+        XCTAssertEqual(callsWhileHeld.value, 1, "completed at the timeout, while the answer was still held back")
+
+        letAnswerGo.signal()
+        XCTAssertTrue(try waitUntilAnswerRequestsEnded())
+        XCTAssertEqual(calls.value, 1, "the late answer does not complete a second time")
+    }
+
+    /// Waits until the SDK's API session has no answer request left, so each has run its completion handler.
+    private func waitUntilAnswerRequestsEnded() throws -> Bool {
+        let client: AnyClass = try XCTUnwrap(NSClassFromString("GleapAPIClient"), "GleapAPIClient is missing")
+        let selector = NSSelectorFromString("apiSession")
+        _ = try XCTUnwrap(class_getClassMethod(client, selector), "+apiSession is missing")
+        let session = try XCTUnwrap((client as AnyObject).perform(selector)?.takeUnretainedValue() as? URLSession)
+        let ended = GleapBox<Bool>()
+        return waitUntil {
+            session.getAllTasks { tasks in
+                ended.value = !tasks.contains { $0.originalRequest?.url?.path == Self.answerPath }
+            }
+            return ended.value == true
+        }
     }
 }
