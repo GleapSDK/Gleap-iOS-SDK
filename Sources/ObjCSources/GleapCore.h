@@ -25,6 +25,8 @@ typedef enum surveyFormat { SURVEY, SURVEY_FULL } GleapSurveyFormat;
  * attachExternalData:) and then call `done`, from any thread. The SDK waits at most 500 ms for `done`.
  */
 typedef void (^GleapLogFlushHandler)(void (^done)(void));
+// Fetches a fresh identity token (see setUserJwtProvider:) and passes it to `completion`, or nil when that failed.
+typedef void (^GleapUserJwtProvider)(void (^completion)(NSString * _Nullable token));
 
 @protocol GleapDelegate <NSObject>
 @optional
@@ -67,9 +69,19 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
  * Auto-configures the Gleap SDK from the remote config.
  * @author Gleap
  *
- * @param token The SDK key of your project, which can be found in the Gleap dashboard.
+ * @param projectId The Project ID of your project (formerly called "SDK key" or "API key"; existing
+ * keys keep working unchanged). Find it in the Gleap dashboard under Settings → Project → General.
  */
-+ (void)initializeWithToken: (NSString *)token;
++ (void)initializeWithProjectId: (NSString *)projectId;
+
+/**
+ * Deprecated alias of `initializeWithProjectId:` (Swift: `initialize(withProjectId:)`); the value is
+ * the same, so it keeps working.
+ * @author Gleap
+ *
+ * @param token The Project ID of your project (formerly called "SDK key" or "API key").
+ */
++ (void)initializeWithToken: (NSString *)token __attribute__((deprecated("Use initializeWithProjectId: (Swift: initialize(withProjectId:)) instead. The value is the same.")));
 
 /**
  * Shows the survey with ID.
@@ -159,10 +171,10 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
 
 /**
  * Opens the conversation of a protected file from an emailed file link.
- * With "Require authenticated file access", email replies link attachments to your customer
- * application URL with a `gleapFile` query parameter. Pass that URL (for example from a universal
- * link) here. The conversation opens once `identifyContact` with a valid user hash gave the
- * session file access; the link alone grants nothing.
+ * With "Protect new files" on (Settings → Security → Conversation files), email replies link
+ * attachments to your customer application URL with a `gleapFile` query parameter. Pass that URL
+ * (for example from a universal link) here. The conversation opens once a signed identity
+ * (`setUserJwt:`) gave the session file access; the link alone grants nothing.
  * @author Gleap
  *
  * @param url The link that opened the app.
@@ -327,13 +339,14 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
  *
  * @param userId The user ID of the the user (can be an email as well)
  * @param data The updated user data.
- * @param userHash The calculated user hash to verify ownership.
+ * @param userHash The user hash of older integrations (they keep working). New integrations sign in
+ * with `setUserJwt:`.
  * @deprecated Use identifyContact instead.
  */
 + (void)identifyUserWith:(NSString *)userId andData:(nullable GleapUserProperty *)data andUserHash:(NSString *)userHash DEPRECATED_MSG_ATTRIBUTE("Use identifyContact instead.");
 
 /**
- * Identifies a guest as user.
+ * Identifies a guest as user, as an unsigned contact. To sign the user in, use `setUserJwt:`.
  * @author Gleap
  *
  * @param userId The user ID of the the user (can be an email as well)
@@ -342,14 +355,70 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
 + (void)identifyContact:(NSString *)userId andData:(nullable GleapUserProperty *)data;
 
 /**
- * Identifies a guest as user (secure).
+ * Identifies a guest as user with a user hash. Older integrations that pass a user hash keep
+ * working; new integrations sign in with `setUserJwt:`. See Upgrade to identity tokens:
+ * https://docs.gleap.ai/en/articles/16752008-upgrade-to-identity-tokens
  * @author Gleap
  *
  * @param userId The user ID of the the user (can be an email as well)
  * @param data The updated user data.
- * @param userHash The calculated user hash to verify ownership.
+ * @param userHash The user hash created on your server (older integrations).
  */
 + (void)identifyContact:(NSString *)userId andData:(nullable GleapUserProperty *)data andUserHash:(NSString *)userHash;
+
+/**
+ * Signs the user in with an identity token: an HS256 JWT your backend signs with an identity key
+ * (Settings → Security → Customer identity → Identity keys).
+ * The token is the whole identify: its `userId` (or `user_id`) claim names the user and every other
+ * claim lands on the contact as signed data; no other contact field is sent and no separate identify
+ * call is needed. Call it after login and on every app start of a logged-in user; call
+ * `clearIdentity` on logout. The token is kept in memory only and sent again whenever it changes.
+ * A token that is not a JWT (three base64url parts), has no user id or is longer than 4096 characters
+ * is refused with a log line and nothing is sent.
+ * See https://docs.gleap.ai/en/articles/709-customer-identity
+ * @author Gleap
+ *
+ * @param token The identity token (JWT) from your backend.
+ */
++ (void)setUserJwt:(NSString *)token;
+
+/**
+ * Sets the function that fetches a fresh identity token from your backend. Gleap calls it when the
+ * server answers that the token expired (and retries once with the new token), and before it renews
+ * the file access or replays the identify when the token expires within 5 minutes. One call at a time;
+ * a call that does not answer within 10 seconds counts as failed, and after a failure Gleap waits
+ * 30 seconds before it asks again. It is also asked once per app launch to sign the session again
+ * when the server reports Signed mode without a valid grant and no token was passed to `setUserJwt:`
+ * (the token is kept in memory only, so a relaunch has none); its token is then sent like one passed
+ * to `setUserJwt:`. Pass nil to the completion when fetching failed (nothing is sent). Can be set
+ * before or after `initializeWithProjectId:`. `clearIdentity` keeps the provider. Pass nil to remove it.
+ * @author Gleap
+ *
+ * @param provider Fetches the token and calls the completion with it (or nil).
+ */
++ (void)setUserJwtProvider:(nullable GleapUserJwtProvider)provider;
+
+/**
+ * Stores per-user tokens on the signed contact that your API tools may send to your backend on this
+ * user's behalf (`{{session.authTokens.<name>}}`). Each call replaces the named tokens; `NSNull` as the
+ * value removes a token. Names start with a letter and use letters, digits, `_` and `-` (at most 40
+ * characters). Needs a signed identity (`setUserJwt`). Kept in memory only and sent again after the
+ * next signed identify on a new session; `clearIdentity` drops them.
+ * @author Gleap
+ *
+ * @param tokens The tokens by name: an NSString, or NSNull to remove one.
+ */
++ (void)setAuthTokens:(NSDictionary<NSString *, id> *)tokens;
+
+/**
+ * Caps how long a signed session lasts: the grant a signed identify returns expires after this many
+ * milliseconds, or at the project's session maximum when that is shorter. Sent with every identify;
+ * set it before `setUserJwt`. Pass 0 to use the project's maximum.
+ * @author Gleap
+ *
+ * @param milliseconds The session duration in milliseconds.
+ */
++ (void)setSessionDuration:(NSInteger)milliseconds;
 
 /**
  * Updates the current contact data.
@@ -360,7 +429,8 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
 + (void)updateContact:(nullable GleapUserProperty *)data;
 
 /**
- * Clears a user session.
+ * Clears a user session, its identity token and auth tokens. Call it on logout. The JWT provider
+ * stays set.
  * @author Gleap
  */
 + (void)clearIdentity;
@@ -752,14 +822,17 @@ typedef void (^GleapLogFlushHandler)(void (^done)(void));
 + (void)setAutoActivationMethodsDisabled;
 - (Boolean)startFeedbackFlow:(NSString * _Nullable)feedbackFlow withOptions:(NSDictionary * _Nullable)options;
 
-@property (nonatomic, retain) NSString* token;
+/// The Project ID the SDK was initialized with (formerly called "SDK key" or "API key").
+@property (nonatomic, retain) NSString* projectId;
+/// Deprecated alias of `projectId`.
+@property (nonatomic, retain) NSString* token __attribute__((deprecated("Use projectId instead.")));
 @property (nonatomic, retain) NSString* apiUrl;
 @property (nonatomic, retain) NSString *wsApiUrl;
 @property (nonatomic, retain, nullable) NSString* realtimeHost;
 @property (nonatomic, retain) NSString* frameUrl;
 @property (nonatomic, retain) NSString* bannerUrl;
 @property (nonatomic, retain) NSString* modalUrl;
-@property (nonatomic, retain) NSArray* blacklist;
+@property (atomic, retain) NSArray* blacklist; // read on the thread of every logged request
 @property (nonatomic, retain) NSArray *networkLogPropsToIgnore;
 @property (nonatomic, assign) int initialized;
 @property (nonatomic, assign) bool closeWidgetOnExternalLinkOpen;

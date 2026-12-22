@@ -39,12 +39,14 @@ GLEAP_INTERNAL
         maskedViews:(NSArray<UIView *> *)maskedViews
             context:(CGContextRef)context;
 
-/// Blacks out the masked views and secure / one-time-code / card text fields of `window` in `context`, whose user
-/// space is the window's bounds (a snapshot of that one window, as the screenshots of bug reports and the frames of
-/// app replays are). When the masks cannot be placed, the whole window is blacked out. Main thread.
-+ (void)fillMasksInWindow:(UIWindow *)window
-              maskedViews:(NSArray<UIView *> *)maskedViews
-                  context:(CGContextRef)context;
+/// Runs `draw`, which draws `window` at its bounds into `context`, then blacks out the views masked with
+/// Gleap.maskView and the sensitive text fields in it: for the screenshots of bug reports and the frames of replays.
+/// The window stays black when its masks cannot be found. Main thread.
++ (void)drawMaskedWindow:(UIWindow *)window context:(CGContextRef)context with:(NS_NOESCAPE dispatch_block_t)draw;
+
+/// `screenshot` (a picture of the whole `window`) with what the app shows behind the chat button in the button's
+/// place, for bug reports. Everything else stays as it is; the same image without a visible button. Main thread.
++ (UIImage *)screenshot:(UIImage *)screenshot withoutFeedbackButtonOfWindow:(UIWindow *)window;
 
 /// A screenshot of the scene with a long edge of at most `maxLongEdge` pixels (never above the screen's own
 /// resolution), opaque sRGB. Main thread; nil when nothing could be drawn.

@@ -4,11 +4,9 @@
 //
 
 #import "GleapCaptureRenderer.h"
-#import "GleapBanner.h"
+#import "GleapCaptureManager.h"
 #import "GleapCore.h"
 #import "GleapFeedbackButton.h"
-#import "GleapModal.h"
-#import "GleapUIOverlayViewController+Internal.h"
 #import "GleapWindowChecker.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -17,6 +15,8 @@ static NSUInteger const kGleapMaxViewsPerMaskWalk = 20000;
 // Points added on every side of a mask: antialiased edges, and a little play between the masks' geometry and the
 // snapshot of the screen.
 static CGFloat const kGleapMaskPadding = 3.0;
+// How far the chat button's shadow and unread badge reach beyond it, in points.
+static CGFloat const kGleapButtonShadowReach = 20.0;
 
 @implementation GleapCaptureRenderer
 
@@ -99,82 +99,100 @@ static CGFloat const kGleapMaskPadding = 3.0;
     BOOL isFlutter = [Gleap sharedInstance].applicationType == FLUTTER;
     for (UIWindow *window in windows) {
         CGRect frame = CGRectNull;
-        NSArray<UIView *> *targets = nil;
-        NSArray<NSValue *> *before = nil;
         @try {
-            frame = [window convertRect: window.bounds toCoordinateSpace: space];
-            frame = CGRectOffset(frame, -canvas.origin.x, -canvas.origin.y);
-            if (CGRectIsEmpty(frame) || !CGRectIntersectsRect(frame, CGRectMake(0, 0, canvas.size.width, canvas.size.height))) {
-                continue;
-            }
-            // The snapshot shows the screen of this very moment, mid-animation. Core Animation reports the on-screen
-            // (presentation) geometry of the moment the run loop turn began, though, which can be well before the
-            // snapshot (windows drawn earlier take time). A flush starts a fresh transaction, so the geometry taken
-            // right before and right after the snapshot brackets what it shows.
-            [CATransaction flush];
-            targets = [self maskTargetsInWindow: window maskedViews: maskedViews];
-            before = [self presentationRectsOfViews: targets inWindow: window];
+            frame = CGRectOffset([window convertRect: window.bounds toCoordinateSpace: space], -canvas.origin.x, -canvas.origin.y);
         } @catch (NSException *exception) {
-            // Without knowing what to mask, the window is left out.
             NSLog(@"[GLEAP_SDK] Could not capture a window: %@", exception.reason);
+        }
+        if (CGRectIsEmpty(frame) || !CGRectIntersectsRect(frame, CGRectMake(0, 0, canvas.size.width, canvas.size.height))) {
             continue;
         }
-        @try {
+        // Without knowing what to mask, the window is left out.
+        [self maskWindow: window maskedViews: maskedViews frame: frame space: space canvas: canvas context: context around:^{
             [self drawWindow: window inRect: frame isFlutter: isFlutter context: context];
-        } @catch (NSException *exception) {
-            NSLog(@"[GLEAP_SDK] Could not capture a window: %@", exception.reason);
-        }
-        if (targets.count == 0) {
-            continue;
-        }
-        NSArray<NSValue *> *after = nil;
-        @try {
-            [CATransaction flush];
-            after = [self presentationRectsOfViews: targets inWindow: window];
-        } @catch (NSException *exception) {
-            after = nil;
-        }
-        [self fillMasksOfViews: targets inWindow: window windowFrame: frame before: before after: after space: space canvas: canvas context: context];
+        }];
     }
 }
 
++ (void)drawMaskedWindow:(UIWindow *)window context:(CGContextRef)context with:(NS_NOESCAPE dispatch_block_t)draw {
+    CGRect bounds = window.bounds;
+    CGRect frame = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+    NSArray<UIView *> *maskedViews = [GleapCaptureManager sharedInstance].maskedViews;
+    if (![self maskWindow: window maskedViews: maskedViews frame: frame space: window canvas: bounds context: context around: draw]) {
+        [self fillRects: @[[NSValue valueWithCGRect: frame]] context: context];
+    }
+}
+
+// Runs `draw`, a snapshot of `window` into `frame` of `context`, and blacks out what is masked in it. NO without
+// drawing anything when the masks cannot be found.
++ (BOOL)maskWindow:(UIWindow *)window
+       maskedViews:(NSArray<UIView *> *)maskedViews
+             frame:(CGRect)frame
+             space:(id<UICoordinateSpace>)space
+            canvas:(CGRect)canvas
+           context:(CGContextRef)context
+            around:(NS_NOESCAPE dispatch_block_t)draw {
+    NSArray<UIView *> *targets = nil;
+    NSArray<NSValue *> *before = nil;
+    @try {
+        // The snapshot shows the screen of this very moment, mid-animation. Core Animation reports the on-screen
+        // (presentation) geometry of the moment the run loop turn began, though, which can be well before the
+        // snapshot (windows drawn earlier take time). A flush starts a fresh transaction, so the geometry taken
+        // right before and right after the snapshot brackets what it shows.
+        [CATransaction flush];
+        targets = [self maskTargetsInWindow: window maskedViews: maskedViews];
+        before = [self presentationRectsOfViews: targets inWindow: window];
+    } @catch (NSException *exception) {
+        NSLog(@"[GLEAP_SDK] Could not capture a window: %@", exception.reason);
+        return NO;
+    }
+    @try {
+        draw();
+    } @catch (NSException *exception) {
+        NSLog(@"[GLEAP_SDK] Could not capture a window: %@", exception.reason);
+    }
+    if (targets.count == 0) {
+        return YES;
+    }
+    NSArray<NSValue *> *after = nil;
+    @try {
+        [CATransaction flush];
+        after = [self presentationRectsOfViews: targets inWindow: window];
+    } @catch (NSException *exception) {
+        after = nil;
+    }
+    [self fillMasksOfViews: targets inWindow: window windowFrame: frame before: before after: after space: space canvas: canvas context: context];
+    return YES;
+}
+
 + (void)drawWindow:(UIWindow *)window inRect:(CGRect)rect isFlutter:(BOOL)isFlutter context:(CGContextRef)context {
-    BOOL drawn = NO;
-    // The SDK's own views in the app's window (launcher, banner, modal, in-app notifications) are not part of what
-    // the user shows: with one of them on screen, the window is drawn view by view without them.
-    BOOL hasGleapOverlay = NO;
-    for (UIView *view in window.subviews) {
-        if ([self isGleapOverlayView: view] && [self isPossiblyVisible: view]) {
-            hasGleapOverlay = YES;
-            break;
-        }
-    }
-    if (isFlutter || hasGleapOverlay) {
-        drawn = [self drawSubviewsOfWindow: window inRect: rect skipInvisible: isFlutter context: context];
-        if (!drawn && hasGleapOverlay) {
-            // Nothing but the SDK's views: the window's background is all there is to show.
-            return;
-        }
-    }
+    // Flutter renders into its own layer: its window is drawn view by view.
+    BOOL drawn = isFlutter && [self drawSubviewsOfWindow: window without: @[] inRect: rect context: context];
     if (!drawn) {
         drawn = [window drawViewHierarchyInRect: rect afterScreenUpdates: NO];
     }
     if (!drawn) {
-        // Last resort: the layer tree (misses Metal / video content, but better than a black window).
-        CGContextSaveGState(context);
-        CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
-        CGContextScaleCTM(context, rect.size.width / MAX(window.bounds.size.width, 1.0), rect.size.height / MAX(window.bounds.size.height, 1.0));
-        @try {
-            [window.layer renderInContext: context];
-        } @catch (NSException *exception) {}
-        CGContextRestoreGState(context);
+        [self renderLayerOfView: window inRect: rect context: context];
     }
 }
 
-// The window's background, then its subviews one by one, each at its real frame in the window, without the SDK's
-// own views. Flutter renders into its own layer and is drawn this way too: drawing its top-level views at their
-// bounds origin put every smaller one at the top left.
-+ (BOOL)drawSubviewsOfWindow:(UIWindow *)window inRect:(CGRect)rect skipInvisible:(BOOL)skipInvisible context:(CGContextRef)context {
+// Last resort when a view gives no snapshot: its layer tree (misses Metal / video content, but better than nothing).
++ (void)renderLayerOfView:(UIView *)view inRect:(CGRect)rect context:(CGContextRef)context {
+    CGRect bounds = view.bounds;
+    CGContextSaveGState(context);
+    CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
+    CGContextScaleCTM(context, rect.size.width / MAX(bounds.size.width, 1.0), rect.size.height / MAX(bounds.size.height, 1.0));
+    // A scroll view's content starts at its offset.
+    CGContextTranslateCTM(context, -bounds.origin.x, -bounds.origin.y);
+    @try {
+        [view.layer renderInContext: context];
+    } @catch (NSException *exception) {}
+    CGContextRestoreGState(context);
+}
+
+// The window's background, then its visible subviews one by one, each at its real frame in the window, without the
+// views in `excluded`.
++ (BOOL)drawSubviewsOfWindow:(UIWindow *)window without:(NSArray<UIView *> *)excluded inRect:(CGRect)rect context:(CGContextRef)context {
     BOOL drawn = NO;
     CGFloat scaleX = rect.size.width / MAX(window.bounds.size.width, 1.0);
     CGFloat scaleY = rect.size.height / MAX(window.bounds.size.height, 1.0);
@@ -186,10 +204,7 @@ static CGFloat const kGleapMaskPadding = 3.0;
         CGContextRestoreGState(context);
     }
     for (UIView *view in window.subviews) {
-        if (view.isHidden || CGRectIsEmpty(view.bounds) || [self isGleapOverlayView: view]) {
-            continue;
-        }
-        if (skipInvisible && view.alpha < 0.01) {
+        if (view.isHidden || view.alpha < 0.01 || CGRectIsEmpty(view.bounds) || [excluded containsObject: view]) {
             continue;
         }
         @try {
@@ -198,19 +213,45 @@ static CGFloat const kGleapMaskPadding = 3.0;
                                        rect.origin.y + frame.origin.y * scaleY,
                                        frame.size.width * scaleX,
                                        frame.size.height * scaleY);
-            if (!CGRectIsEmpty(target) && [view drawViewHierarchyInRect: target afterScreenUpdates: NO]) {
-                drawn = YES;
+            if (CGRectIsEmpty(target)) {
+                continue;
             }
+            if (![view drawViewHierarchyInRect: target afterScreenUpdates: NO]) {
+                [self renderLayerOfView: view inRect: target context: context];
+            }
+            drawn = YES;
         } @catch (NSException *exception) {}
     }
     return drawn;
 }
 
-+ (BOOL)isGleapOverlayView:(UIView *)view {
-    return [view isKindOfClass: [GleapFeedbackButton class]]
-        || [view isKindOfClass: [GleapBanner class]]
-        || [view isKindOfClass: [GleapModal class]]
-        || [view isKindOfClass: [GleapNotificationsContainerView class]];
+// Only the button's spot is drawn view by view: that loses what depends on the views below or on the window (a blur, a
+// rotation, a layer's z position), which the picture of the whole window has.
++ (UIImage *)screenshot:(UIImage *)screenshot withoutFeedbackButtonOfWindow:(UIWindow *)window {
+    CGRect spot = CGRectNull;
+    NSMutableArray<UIView *> *buttons = [NSMutableArray array];
+    for (UIView *view in window.subviews) {
+        if ([view isKindOfClass: [GleapFeedbackButton class]] && [self isPossiblyVisible: view]) {
+            [buttons addObject: view];
+            spot = CGRectUnion(spot, [view convertRect: view.bounds toView: window]);
+        }
+    }
+    if (CGRectIsNull(spot)) {
+        return screenshot;
+    }
+    spot = CGRectIntegral(CGRectInset(spot, -kGleapButtonShadowReach, -kGleapButtonShadowReach));
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = screenshot.scale;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize: screenshot.size format: format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        [screenshot drawAtPoint: CGPointZero];
+        CGContextClipToRect(rendererContext.CGContext, spot);
+        CGContextClearRect(rendererContext.CGContext, spot);
+        [self drawMaskedWindow: window context: rendererContext.CGContext with:^{
+            [self drawSubviewsOfWindow: window without: buttons inRect: window.bounds context: rendererContext.CGContext];
+        }];
+    }];
 }
 
 #pragma mark - Masks
@@ -335,41 +376,16 @@ static CGFloat const kGleapMaskPadding = 3.0;
         [rects removeAllObjects];
         [rects addObject: [NSValue valueWithCGRect: windowFrame]];
     }
+    [self fillRects: rects context: context];
+}
+
++ (void)fillRects:(NSArray<NSValue *> *)rects context:(CGContextRef)context {
     CGContextSaveGState(context);
     CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
     for (NSValue *value in rects) {
         CGContextFillRect(context, value.CGRectValue);
     }
     CGContextRestoreGState(context);
-}
-
-+ (void)fillMasksInWindow:(UIWindow *)window
-              maskedViews:(NSArray<UIView *> *)maskedViews
-                  context:(CGContextRef)context {
-    if (context == NULL || window == nil) {
-        return;
-    }
-    CGRect bounds = window.bounds;
-    CGRect windowFrame = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
-    NSArray<UIView *> *targets = nil;
-    NSArray<NSValue *> *now = nil;
-    @try {
-        targets = [self maskTargetsInWindow: window maskedViews: maskedViews ?: @[]];
-        now = [self presentationRectsOfViews: targets inWindow: window];
-    } @catch (NSException *exception) {
-        // Without knowing what to mask, nothing of the window is shown.
-        NSLog(@"[GLEAP_SDK] Could not find the masks of a window: %@", exception.reason);
-        CGContextSaveGState(context);
-        CGContextSetFillColorWithColor(context, [UIColor blackColor].CGColor);
-        CGContextFillRect(context, windowFrame);
-        CGContextRestoreGState(context);
-        return;
-    }
-    if (targets.count == 0) {
-        return;
-    }
-    // The window is its own coordinate space here: the masks go where the views are in the window.
-    [self fillMasksOfViews: targets inWindow: window windowFrame: windowFrame before: now after: nil space: window canvas: bounds context: context];
 }
 
 + (BOOL)isSensitiveTextInput:(UIView *)view {
@@ -398,7 +414,17 @@ static CGFloat const kGleapMaskPadding = 3.0;
             UITextContentTypeCreditCardNumber,
         ]];
         if (@available(iOS 17.0, *)) {
-            [types addObject: UITextContentTypeCreditCardSecurityCode];
+            [types addObjectsFromArray: @[
+                UITextContentTypeCreditCardSecurityCode,
+                UITextContentTypeCreditCardExpiration,
+                UITextContentTypeCreditCardExpirationMonth,
+                UITextContentTypeCreditCardExpirationYear,
+                UITextContentTypeCreditCardName,
+                UITextContentTypeCreditCardGivenName,
+                UITextContentTypeCreditCardMiddleName,
+                UITextContentTypeCreditCardFamilyName,
+                UITextContentTypeCreditCardType,
+            ]];
         }
         sensitiveTypes = types;
     });
@@ -413,7 +439,7 @@ static CGFloat const kGleapMaskPadding = 3.0;
     if (CGRectIsEmpty(canvas) || windows.count == 0) {
         return nil;
     }
-    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : UIScreen.mainScreen.scale;
+    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : (windows.firstObject.traitCollection.displayScale > 0 ? windows.firstObject.traitCollection.displayScale : 1.0);
     UIGraphicsImageRendererFormat *format = [[UIGraphicsImageRendererFormat alloc] init];
     format.scale = [self pixelScaleForCanvasSize: canvas.size screenScale: screenScale maxLongEdge: maxLongEdge];
     format.opaque = YES;

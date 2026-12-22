@@ -3,3 +3,5 @@
 xcuserdata/
 *.xcuserstate
 DerivedData/
+# Test results, the pinned dev tools and the output of the checks (scripts/)
+/build/

@@ -8,6 +8,7 @@
 #import "GleapNetworkLogSanitizer.h"
 
 static NSString * const kGleapRedactedValue = @"[REDACTED]";
+static NSString * const kGleapBodyRedacted = @"[body redacted]";
 static NSInteger const kGleapMaxRedactionDepth = 64;
 
 @implementation GleapNetworkLogSanitizer
@@ -22,9 +23,49 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
     static NSSet *maskedHeaders = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        maskedHeaders = [NSSet setWithArray: @[@"authorization", @"proxy-authorization", @"cookie", @"set-cookie"]];
+        maskedHeaders = [NSSet setWithArray: @[
+            @"authorization",
+            @"proxy-authorization",
+            @"cookie",
+            @"set-cookie",
+            @"x-api-key",
+            @"api-key",
+            @"x-auth-token",
+            @"x-access-token",
+            @"x-csrf-token",
+            @"x-xsrf-token",
+            @"x-session-token",
+            @"x-amz-security-token",
+            @"api-token",
+            @"gleap-hash",
+            @"gleap-grant",
+            @"x-file-session"
+        ]];
     });
     return maskedHeaders;
+}
+
+// Credentials in a URL's query or fragment, also as the last part of a bracketed name
+// (user[password], user%5Bpassword%5D). Their values are masked; an empty value stays empty.
++ (NSRegularExpression *)sensitiveURLParameterExpression {
+    static NSRegularExpression *expression = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSString *names = @"token|access_token|id_token|refresh_token|api_key|apikey|password|secret|jwt|x-amz-security-token|x-amz-signature|sig";
+        NSString *pattern = [NSString stringWithFormat: @"([?&#](?:[^=&#?\\[]*(?:\\[|%%5B))?(?:%@)(?:\\]|%%5D)?=)[^&#]+", names];
+        expression = [NSRegularExpression regularExpressionWithPattern: pattern options: NSRegularExpressionCaseInsensitive error: nil];
+    });
+    return expression;
+}
+
++ (NSCache<NSString *, NSRegularExpression *> *)regexCache {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 64;
+    });
+    return cache;
 }
 
 + (NSArray<NSString *> *)normalizedStrings:(NSArray *)input {
@@ -88,8 +129,8 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
             if ([self isURLBlacklisted: url blacklist: blacklist]) {
                 continue;
             }
-            if (url != nil && keys.count > 0) {
-                log[@"url"] = [self redactQueryOfURL: url keys: keys];
+            if (url != nil) {
+                log[@"url"] = [self sanitizeURL: url keys: keys];
             }
 
             if ([log[@"request"] isKindOfClass: [NSDictionary class]]) {
@@ -171,14 +212,14 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
     }
 
     if ([body isKindOfClass: [NSDictionary class]] || [body isKindOfClass: [NSArray class]]) {
-        // Wrapper SDKs may hand over already parsed bodies.
+        // Wrapper SDKs may hand over already parsed bodies. Fail closed if the object cannot be copied.
         if (![NSJSONSerialization isValidJSONObject: body]) {
-            return body;
+            return kGleapBodyRedacted;
         }
         NSData *data = [NSJSONSerialization dataWithJSONObject: body options: 0 error: nil];
         id copy = data ? [NSJSONSerialization JSONObjectWithData: data options: NSJSONReadingMutableContainers error: nil] : nil;
         if (copy == nil) {
-            return body;
+            return kGleapBodyRedacted;
         }
         [self removeKeys: keys paths: paths fromJSONObject: copy];
         return copy;
@@ -202,7 +243,7 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
         }
         NSData *output = [NSJSONSerialization dataWithJSONObject: json options: NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes error: nil];
         NSString *outputString = output ? [[NSString alloc] initWithData: output encoding: NSUTF8StringEncoding] : nil;
-        return outputString ?: text;
+        return outputString ?: kGleapBodyRedacted;
     }
 
     BOOL isFormContentType = [contentType isKindOfClass: [NSString class]] && [[contentType lowercaseString] containsString: @"x-www-form-urlencoded"];
@@ -279,6 +320,19 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
  Objects and arrays stay; their own keys are matched separately. A dotted prop also masks its
  last segment, since the path can't be followed in broken JSON.
  */
++ (NSRegularExpression *)cachedRegexWithPattern:(NSString *)pattern {
+    NSCache<NSString *, NSRegularExpression *> *cache = [self regexCache];
+    NSRegularExpression *cached = [cache objectForKey: pattern];
+    if (cached != nil) {
+        return cached;
+    }
+    NSRegularExpression *compiled = [NSRegularExpression regularExpressionWithPattern: pattern options: NSRegularExpressionCaseInsensitive error: nil];
+    if (compiled != nil) {
+        [cache setObject: compiled forKey: pattern];
+    }
+    return compiled;
+}
+
 + (NSString *)maskKeys:(NSSet<NSString *> *)keys paths:(NSArray<NSArray<NSString *> *> *)paths inUnparsableJSON:(NSString *)text {
     NSMutableSet<NSString *> *names = [NSMutableSet setWithSet: keys];
     for (NSArray<NSString *> *path in paths) {
@@ -287,16 +341,19 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
         }
     }
     NSMutableArray<NSString *> *alternatives = [NSMutableArray array];
-    for (NSString *name in names) {
+    for (NSString *name in [names.allObjects sortedArrayUsingSelector: @selector(compare:)]) {
         [alternatives addObject: [NSRegularExpression escapedPatternForString: name]];
     }
     if (alternatives.count == 0) {
         return text;
     }
-    NSString *pattern = [NSString stringWithFormat: @"\"(%@)\"(\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"?|-?\\d[0-9.eE+-]*|true|false|null)", [alternatives componentsJoinedByString: @"|"]];
-    NSRegularExpression *expression = [NSRegularExpression regularExpressionWithPattern: pattern options: NSRegularExpressionCaseInsensitive error: nil];
-    if (expression == nil) {
-        return text;
+    NSString *joined = [alternatives componentsJoinedByString: @"|"];
+    NSString *containerPattern = [NSString stringWithFormat: @"\"(%@)\"\\s*:\\s*[\\{\\[]", joined];
+    NSString *scalarPattern = [NSString stringWithFormat: @"\"(%@)\"(\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"?|-?\\d[0-9.eE+-]*|true|false|null)", joined];
+    NSRegularExpression *containerExpression = [self cachedRegexWithPattern: containerPattern];
+    NSRegularExpression *expression = [self cachedRegexWithPattern: scalarPattern];
+    if (containerExpression == nil || expression == nil) {
+        return kGleapBodyRedacted;
     }
     // Keep the truncation marker out of reach: a string cut at the limit has no closing quote
     // and would otherwise run into it.
@@ -307,8 +364,16 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
         head = [text substringToIndex: markerRange.location];
         marker = [text substringFromIndex: markerRange.location];
     }
+    // An ignored key holding a nested object or array in truncated JSON cannot be safely masked
+    // with regex without risking leaking nested secrets, so fail closed.
+    if ([containerExpression firstMatchInString: head options: 0 range: NSMakeRange(0, head.length)] != nil) {
+        return kGleapBodyRedacted;
+    }
     NSString *masked = [expression stringByReplacingMatchesInString: head options: 0 range: NSMakeRange(0, head.length) withTemplate: @"\"$1\"$2\"[REDACTED]\""];
-    if (masked == nil || [masked isEqualToString: head]) {
+    if (masked == nil) {
+        return kGleapBodyRedacted;
+    }
+    if ([masked isEqualToString: head]) {
         return text;
     }
     return [masked stringByAppendingString: marker];
@@ -342,24 +407,81 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
     return changed ? [kept componentsJoinedByString: @"&"] : text;
 }
 
++ (NSString *)stripUserInfoFromURL:(NSString *)url {
+    NSRange schemeSep = [url rangeOfString: @"://"];
+    if (schemeSep.location == NSNotFound) {
+        return url;
+    }
+    NSUInteger authorityStart = NSMaxRange(schemeSep);
+    NSRange searchRange = NSMakeRange(authorityStart, url.length - authorityStart);
+    NSRange authorityEndRange = [url rangeOfCharacterFromSet: [NSCharacterSet characterSetWithCharactersInString: @"/?#"] options: 0 range: searchRange];
+    NSUInteger authorityEnd = authorityEndRange.location != NSNotFound ? authorityEndRange.location : url.length;
+    NSRange authorityRange = NSMakeRange(authorityStart, authorityEnd - authorityStart);
+    NSRange atRange = [url rangeOfString: @"@" options: NSBackwardsSearch range: authorityRange];
+    if (atRange.location == NSNotFound) {
+        return url;
+    }
+    NSString *prefix = [url substringToIndex: authorityStart];
+    NSString *suffix = [url substringFromIndex: atRange.location];
+    return [NSString stringWithFormat: @"%@***%@", prefix, suffix];
+}
+
++ (NSString *)sanitizeURL:(NSString *)url keys:(NSSet<NSString *> *)keys {
+    NSString *sanitized = [self stripUserInfoFromURL: url];
+    NSRegularExpression *expression = [self sensitiveURLParameterExpression];
+    if (expression != nil) {
+        sanitized = [expression stringByReplacingMatchesInString: sanitized options: 0 range: NSMakeRange(0, sanitized.length) withTemplate: @"$1[REDACTED]"];
+    }
+    return keys.count > 0 ? [self redactQueryOfURL: sanitized keys: keys] : sanitized;
+}
+
 + (NSString *)redactQueryOfURL:(NSString *)url keys:(NSSet<NSString *> *)keys {
     NSRange queryStart = [url rangeOfString: @"?"];
-    if (queryStart.location == NSNotFound) {
+    NSRange fragmentStart = [url rangeOfString: @"#"];
+    if (queryStart.location == NSNotFound && fragmentStart.location == NSNotFound) {
         return url;
     }
-    NSString *base = [url substringToIndex: queryStart.location];
-    NSString *rest = [url substringFromIndex: queryStart.location + 1];
-    NSString *fragment = @"";
-    NSRange fragmentStart = [rest rangeOfString: @"#"];
+
+    NSString *base = url;
+    NSString *query = nil;
+    NSString *fragment = nil;
+
     if (fragmentStart.location != NSNotFound) {
-        fragment = [rest substringFromIndex: fragmentStart.location];
-        rest = [rest substringToIndex: fragmentStart.location];
+        fragment = [url substringFromIndex: fragmentStart.location + 1];
+        base = [url substringToIndex: fragmentStart.location];
     }
-    NSString *query = [self redactFormString: rest keys: keys];
-    if ([query isEqualToString: rest]) {
+    NSRange queryInBase = [base rangeOfString: @"?"];
+    if (queryInBase.location != NSNotFound) {
+        query = [base substringFromIndex: queryInBase.location + 1];
+        base = [base substringToIndex: queryInBase.location];
+    }
+
+    BOOL changed = NO;
+    if (query != nil) {
+        NSString *redactedQuery = [self redactFormString: query keys: keys];
+        if (![redactedQuery isEqualToString: query]) {
+            changed = YES;
+            query = redactedQuery;
+        }
+    }
+    if (fragment != nil && [fragment containsString: @"="]) {
+        NSString *redactedFragment = [self redactFormString: fragment keys: keys];
+        if (![redactedFragment isEqualToString: fragment]) {
+            changed = YES;
+            fragment = redactedFragment;
+        }
+    }
+    if (!changed) {
         return url;
     }
-    return [NSString stringWithFormat: @"%@%@%@%@", base, query.length > 0 ? @"?" : @"", query, fragment];
+    NSMutableString *rebuilt = [NSMutableString stringWithString: base];
+    if (query.length > 0) {
+        [rebuilt appendFormat: @"?%@", query];
+    }
+    if (fragment.length > 0) {
+        [rebuilt appendFormat: @"#%@", fragment];
+    }
+    return rebuilt;
 }
 
 @end

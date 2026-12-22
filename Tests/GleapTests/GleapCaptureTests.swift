@@ -153,8 +153,7 @@ final class GleapCaptureTests: XCTestCase {
     /// Bug report screenshots and app replay frames (GleapScreenCaptureHelper) black out the views masked with
     /// Gleap.maskView and secure text fields, as capture requests do; the rest of the window stays visible.
     func testBugReportScreenshotsAndReplayFramesAreMasked() throws {
-        typealias CaptureWindow = @convention(c) (AnyClass, Selector, UIWindow, CGSize) -> UIImage?
-        let (cls, selector, capture): (AnyClass, Selector, CaptureWindow) = try implementation("GleapScreenCaptureHelper", "performPrimaryCaptureForWindow:withSize:", as: CaptureWindow.self)
+        typealias CaptureWindow = @convention(c) (AnyClass, Selector, UIWindow, CGSize, CGFloat) -> UIImage?
 
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
         window.backgroundColor = .white
@@ -171,9 +170,8 @@ final class GleapCaptureTests: XCTestCase {
         Gleap.maskView(masked)
         defer { Gleap.unmaskView(masked) }
 
-        let image = try XCTUnwrap(capture(cls, selector, window, window.bounds.size))
-        let cgImage = try XCTUnwrap(image.cgImage)
-        func pixel(_ point: CGPoint) -> (r: UInt8, g: UInt8, b: UInt8) {
+        func pixel(_ point: CGPoint, in image: UIImage) throws -> (r: UInt8, g: UInt8, b: UInt8) {
+            let cgImage = try XCTUnwrap(image.cgImage)
             var data = [UInt8](repeating: 0, count: 4)
             let context = CGContext(data: &data, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                     space: CGColorSpaceCreateDeviceRGB(),
@@ -184,12 +182,17 @@ final class GleapCaptureTests: XCTestCase {
                                              width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)))
             return (data[0], data[1], data[2])
         }
-        func isBlack(_ point: CGPoint) -> Bool { let p = pixel(point); return p.r < 10 && p.g < 10 && p.b < 10 }
+        // The usual way to take the picture, and the one used when it fails.
+        for name in ["performPrimaryCaptureForWindow:withSize:scale:", "performAlternativeCaptureForWindow:withSize:scale:"] {
+            let (cls, selector, capture): (AnyClass, Selector, CaptureWindow) = try implementation("GleapScreenCaptureHelper", name, as: CaptureWindow.self)
+            let image = try XCTUnwrap(capture(cls, selector, window, window.bounds.size, 2))
+            func isBlack(_ x: CGFloat, _ y: CGFloat) throws -> Bool { let p = try pixel(CGPoint(x: x, y: y), in: image); return p.r < 10 && p.g < 10 && p.b < 10 }
 
-        XCTAssertTrue(isBlack(CGPoint(x: 70, y: 45)), "a view masked with Gleap.maskView is blacked out")
-        XCTAssertTrue(isBlack(CGPoint(x: 95, y: 220)), "a secure text field is blacked out")
-        XCTAssertFalse(isBlack(CGPoint(x: 70, y: 325)), "an unmasked view stays visible")
-        XCTAssertFalse(isBlack(CGPoint(x: 180, y: 150)), "the rest of the window stays visible")
+            XCTAssertTrue(try isBlack(70, 45), "\(name): a view masked with Gleap.maskView is blacked out")
+            XCTAssertTrue(try isBlack(95, 220), "\(name): a secure text field is blacked out")
+            XCTAssertFalse(try isBlack(70, 325), "\(name): an unmasked view stays visible")
+            XCTAssertFalse(try isBlack(180, 150), "\(name): the rest of the window stays visible")
+        }
     }
 
     // MARK: - Recording upload (multipart streamed from a file)

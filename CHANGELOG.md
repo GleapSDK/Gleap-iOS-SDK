@@ -1,3 +1,81 @@
+## Unreleased
+Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
+
+Added: reports carry more device context: memory, CPU cores and load, thermal state, network type, orientation, light or dark mode, time zone and app state. Each field can be left out with `envDataPropsToIgnore`.
+
+Changed: console logs in reports mask passwords, tokens, API keys, authorization headers, JWTs and private keys as `[REDACTED]`, with the same rules as every other Gleap SDK.
+
+Changed: network logs mask 16 credential headers (such as `Authorization` and `Cookie`) and credential URL parameters (such as `token`, `password` and `api_key`, also in the fragment), and drop `user:password@` from URLs. A cut JSON body that held an ignored field is sent as `[body redacted]`.
+
+Changed: a blacklisted URL is matched without regard to case and is not recorded at all.
+
+Changed: the privacy manifest declares the free disk space reason (`7D9E.1`) and the device ID; the free disk space is read only for reports the user sends.
+
+Fixed: views masked with `Gleap.maskView`, and password, one-time code and card number fields, are black in bug report screenshots, session replays and silent crash reports too. Before, only the screenshots and recordings your team asked for hid them.
+
+Fixed: `os_log` and `Logger` messages, and `print` in Flutter apps, reach reports and tickets sent from the Messenger again; time limits stopped reading the unified log before its first entry. Lines that iOS itself logs are left out.
+
+Fixed: crashes on unexpected data from the Messenger, a banner, a push notification or an in-app notification.
+
+Fixed: events logged before `clearIdentity` are no longer sent with the next user's session.
+
+Fixed: session replays restart after Control Center, an alert or Face ID, not only after the app was in the background.
+
+Fixed: a survey that never appeared no longer closes the next widget when its load time runs out.
+
+Fixed: banner and modal pages talk to the app only from their own origin, and a link to another site opens outside the page.
+
+Fixed: screenshots of very large screens are scaled down instead of failing, and text fields with the iOS 17 credit card content types are masked.
+
+Fixed: a replay frame of zero size no longer crashes (it is skipped); the replay frame and the fallback screen capture use `UIGraphicsImageRenderer` instead of the deprecated `UIGraphicsBeginImageContext` calls, with the same size, scale and transparency as before.
+
+Fixed: the screenshot in a bug form shows the app without the chat button. Session replays keep it, and everything else in the picture stays as it is.
+
+Fixed: VoiceOver finds the chat button: it is a button with a name (the project's button text, otherwise "Open support chat") and reads the unread count.
+
+Fixed: a banner that finished loading while the widget was open appeared over the app during a requested screenshot or recording, and the picture showed a black box in place of the chat button. Nothing of Gleap shows while its widget is open now.
+
+Fixed: a banner no longer appears before its content has loaded, a modal no longer comes back while it closes, and the classic button stays hidden while message cards are shown.
+
+Changed: a protected file whose name has an extension opens without asking iOS for its type first, which was slow right after the system started.
+
+## 19.12.0
+All Gleap SDKs now share one version number; this release follows 19.5.1. It is not on CocoaPods trunk, which is read-only since December 2, 2026: use Swift Package Manager, or `pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'` in your Podfile.
+
+App version on the contact. Session start and a session the Messenger hands over now also send the app's version and build (`app: { version, build }` from `CFBundleShortVersionString` and `CFBundleVersion`), so audience rules in the dashboard can target contacts by the app version they run ("App version newer than 2.9.0"). Identify does not send it. Nothing else changes for the app; servers that do not know the field ignore it.
+
+Added: reply buttons under a chat message's notification. A proactive chat message that carries buttons (`data.buttons`, at most three) shows them as pills in a row under its in-app notification card, on the launcher's side and wrapping to further lines. Close removes the card; a link button opens its http(s) address the way other external links open (the delegate's `openExternalLink:` or Safari) and removes the card; a reply or workflow button sends the answer to the conversation (`POST /v3/shared/outbound-buttons/answer`, 8 second timeout), then removes the card and opens the conversation, also when the answer failed. Malformed buttons, unknown actions and reply or workflow buttons without a conversation are not drawn. A server that sends no buttons changes nothing. An answer that returns after a logout is dropped: it never opens the previous contact's conversation.
+
+Changed: notification cards show the whole message. A chat message's card shows the full text when the server sends it (`fullText`, line breaks kept) instead of a two-line preview, and ends with an ellipsis after 15 lines, or after the lines that fit when the screen is lower (a phone held sideways); a sender without a picture shows their initials. The message, news and checklist cards take the project's border radius itself, a slightly stronger hairline and one softer shadow.
+
+Changed: a news notification shows the article's preview text under its title, as the web widget does (two lines; the sender when the article has no text), and a long title wraps to three lines instead of being cut after one.
+
+Fixed: notification cards are drawn again when the app rotates, a foldable opens or closes, or its window is resized, so a card no longer runs off the screen. The feedback button and the cards keep out of a bar on one side of the screen (the status column of a foldable iPhone) in every orientation.
+
+Protected conversation files open in the app. Projects with authenticated conversation files serve them from `files.gleap.io/af/<id>` (`files.us.gleap.ai` in the US), readable only with the session's file session. The Messenger asks the app to open such a file (`open-protected-file`, offered only to SDKs whose `session-update` announces `capabilities.openProtectedFile`): the SDK downloads it with the file session as its only credential (no other header, no cookies, no cache, no redirect, and only from the files host of the configured region), keeps it under `Caches/gleap-files` and shows it in QuickLook over the Messenger, where the share button saves it (Files, AirDrop, …). The file is deleted when QuickLook closes, when the next file is downloaded and on `clearIdentity`. A file opened while the file session is renewing (after the app was in the background) opens once the renewal is answered. Links in the Messenger to a protected file (`open-url`, a tapped link) open the same way instead of in Safari, where they were refused; a `blob:` URL from the Messenger is ignored instead of closing the Messenger. The SDK now links QuickLook and UniformTypeIdentifiers. Apps without protected files see no change.
+
+A logout while a session answer was being handled could bring the user who logged out back: the SDK checked for the logout and stored the session in two steps. The check and the store are now one step under one lock, for the answers to identify, session start, contact updates and the widget's session handover; an answer that loses to a logout is dropped, and the next session is a fresh guest. A logout now ends the session before it unregisters its push group and revokes its file access, so a session stored just before the logout is cleaned up too. A session field the server sends as null or with another type is left out instead of stored, so `isUserIdentified` no longer crashes on a null user id.
+
+## 19.5.1
+Documentation only: README, package description and doc comments name the Project ID (Settings → Project → General) and sign users in with `setUserJwt`. No code changes.
+
+## 19.5.0
+Project ID: the key the SDK is initialized with is now called the Project ID everywhere (SDK docs, README, dashboard). The value is the same, so every existing key keeps working and nothing has to change. New: `Gleap.initialize(withProjectId:)` (Objective-C `initializeWithProjectId:`) and the `projectId` property. `initialize(withToken:)` / `initializeWithToken:` and the `token` property stay as deprecated aliases (a compiler deprecation warning, no runtime log). Log lines say "Project ID" instead of "API key".
+
+The JWT provider restores a signed session after a relaunch. `setUserJwt` keeps the token in memory only, so after a relaunch the SDK holds the session but no token, and the provider was only asked when a token expired. Now, when the session answer says the project runs Signed (`identity.mode: 'signed'`, `signed: false`) for an identified session that has no grant (missing, or expired and dropped by the server's answer), no token or user hash is at hand and a provider is set, the SDK asks the provider once per app launch and sends its token through the normal `setUserJwt` path. That identify is the one signed identify of the session (never a loop); the provider's rules still apply (one call at a time, 10 second timeout, 30 second pause after a failure); a nil token sends nothing; a logout, an identify of the app or a grant arriving while the provider runs drops its token; a token for another user goes through the `identity_mismatch` recovery. `setUserJwtProvider` called after the session answer runs the same check, so the provider works whether it is set before or after `initialize`.
+
+## 19.4.0
+Customer identity: `Gleap.setUserJwt(_:)` identifies the user with one HS256 JWT signed by your backend. The SDK reads `userId` (or `user_id`) from the payload without checking the signature and sends the identify with the token as the user hash and no other contact fields; a token that is not three base64url parts, has no user id or is longer than 4096 characters is refused with a log line and nothing is sent. The token stays in memory only and is sent again whenever it says something new (another claim or key), even when nothing else did; a token re-minted for the same user and data (only iat/exp/nbf/jti differ) is not sent again. `Gleap.setUserJwtProvider(_:)` fetches a fresh token when the server answers `token_expired` (the identify is retried once) and before a file access renewal when the token expires within 5 minutes; one call at a time, 10 second timeout, 30 second pause after a failure. An identify refused with `token_expired` or `token_invalid` keeps the identity and the session (a warning is logged); `signature_required` and other refusals start over as a guest as before (`signature_required` now logs why). `Gleap.setAuthTokens(_:)` stores per-user tokens for API tools on the signed contact (`POST /sessions/auth-tokens`, `NSNull` removes one), keeps them in memory and sends them again after a signed identify on a new session. `clearIdentity` drops the token and the auth tokens; the provider stays.
+
+Signed sessions: a signed identify (identity token or user hash) answers with a grant (`identity.grant`), the server-signed session credential. The SDK keeps it in memory and in `NSUserDefaults` next to `gleapId` / `gleapHash` with its expiry, so an app restart stays signed until it expires, and sends it as the `Gleap-Grant` header on every request of the session it was issued to (session, identify, contact updates, events, reports, uploads, capture). The Messenger gets it as a top-level `grant` field of `session-update`, sent again whenever it changes. An identify answered without a grant drops it, `clearIdentity` drops it, and a grant about to expire is renewed by sending the last signed identify again (through the JWT provider when the token is about to expire too), at most once a minute and on return to the foreground. An identify refused with `identity_mismatch` (the session belongs to another user) drops the local session, starts a fresh visitor session and sends the identify once more; a second mismatch starts over as a guest. New: `Gleap.setSessionDuration(_:)` (milliseconds) caps the grant's lifetime and is sent with every identify.
+
+Returning users and short sessions: when the session answer says the project runs Signed (`identity.mode: 'signed'`) and the identified session has no grant, the app's held identify (its user hash or token) is sent once per app launch and session even when nothing changed, so a returning user gets a grant; it is never repeated in a loop, and a refusal of that identify keeps the session. A grant is renewed at min(5 minutes, half its lifetime) before it expires, and a renewal held back by the once-a-minute limit runs once the minute is over. The JWT provider returning an expired token, or the token the server just refused, counts as a failure (30 second pause). The Messenger web view no longer leaves the Messenger origin (other main frame navigations open in Safari, as on Android), and session updates and other messages are only evaluated on a page of the Messenger origin.
+
+Retries: an identify that gets no answer (offline, a server failure, 408 or 429) is sent again after 1 and 2 seconds and then on return to the foreground, and the signed identify for a returning user only counts as sent once the server answers, so a user who launches offline still gets a grant. A session answer without a grant while the SDK holds one (the server rejected it, for example after a secret rotation) drops it from memory and `NSUserDefaults` and sends the held identify once for a new grant. A grant renewal that fails is tried again every 60 seconds while the app is active, so the grant does not lapse mid-session.
+
+## 19.3.1
+The widget can switch the user to another contact after the "Verify email" workflow step confirmed their email (`adopt-session`). The SDK first asks the server to confirm the handed-over session, adopts it only when the server answers with that session, and never replaces a user your app identified. The session update to the widget now announces this capability. No public API changes.
+
 ## 19.3.0
 Inline banners can push the app content down instead of covering it. The new `GleapDelegate` method `bannerHeightChanged:` reports the space an inline banner takes at the top of the window, in points from the top edge (the banner covers the status bar, so the safe area is included): the height when the banner is shown or resized (also on rotation) and 0 when it closes or is replaced. Floating banners report 0. `Gleap.bannerHeight` returns the current value for code that starts listening later. The Flutter SDK uses it for `GleapBannerArea`.
 

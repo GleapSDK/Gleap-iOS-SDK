@@ -11,17 +11,19 @@
 //    Xcode console and other readers keep working.
 //  - the unified log (os_log / Logger, e.g. React Native's JavaScript console), read from
 //    OSLogStore when a report is built. Its NSLog entries only hold "<private>", so they
-//    are skipped; stderr already has them in clear text.
+//    are skipped; stderr already has them in clear text. Lines of iOS itself are skipped too.
 //  - Gleap.log(...) calls.
 //
 
 #import "GleapConsoleLogHelper.h"
+#import "GleapConsoleLogScrubber.h"
 #import "GleapUIHelper.h"
 #import "GleapWidgetManager.h"
 #import <OSLog/OSLog.h>
 #import <os/lock.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <mach-o/dyld.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/sysctl.h>
@@ -80,7 +82,40 @@ static BOOL GleapDebuggerAttached(void) {
     return (info.kp_proc.p_flag & P_TRACED) != 0;
 }
 
+// The loaded libraries that belong to iOS, by the name a unified log entry gives as its sender. WebKit, CFNetwork
+// and others log a lot without a subsystem, so the subsystem alone does not tell their lines from the app's.
+static NSSet<NSString *> *GleapSystemImageNames(void) {
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0; index < count; index++) {
+        const char *path = _dyld_get_image_name(index);
+        if (path == NULL || (strstr(path, "/System/Library/") == NULL && strstr(path, "/usr/lib/") == NULL)) {
+            continue;
+        }
+        NSString *name = [[NSString stringWithUTF8String: path] lastPathComponent];
+        if (name != nil) {
+            [names addObject: name];
+        }
+    }
+    return names;
+}
+
 @implementation GleapConsoleLogHelper
+
+@synthesize consoleLogDisabled = _consoleLogDisabled;
+
+- (bool)consoleLogDisabled {
+    os_unfair_lock_lock(&gleapConsoleLock);
+    bool disabled = _consoleLogDisabled;
+    os_unfair_lock_unlock(&gleapConsoleLock);
+    return disabled;
+}
+
+- (void)setConsoleLogDisabled:(bool)consoleLogDisabled {
+    os_unfair_lock_lock(&gleapConsoleLock);
+    _consoleLogDisabled = consoleLogDisabled;
+    os_unfair_lock_unlock(&gleapConsoleLock);
+}
 
 /*
  Returns a shared instance (singleton).
@@ -120,6 +155,12 @@ static BOOL GleapDebuggerAttached(void) {
         BOOL stdoutCaptured = [self captureFileDescriptor: STDOUT_FILENO];
         BOOL stderrCaptured = [self captureFileDescriptor: STDERR_FILENO];
         self.streamCaptureActive = stdoutCaptured || stderrCaptured;
+        // Opening the store takes most of a second; done now, a report's read fits its deadline.
+        if (@available(iOS 15.0, *)) {
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [self sharedOSLogStore];
+            });
+        }
     });
 }
 
@@ -137,11 +178,15 @@ static BOOL GleapDebuggerAttached(void) {
 
 + (NSDictionary *)entryWithMessage:(NSString *)message priority:(NSString *)priority date:(NSDate *)date {
     NSUInteger maxLength = [priority isEqualToString: @"ERROR"] ? kGleapMaxErrorLogLength : kGleapMaxLogLength;
+    NSString *marker = @"";
     if (message.length > maxLength) {
         // Cut before the character that crosses the limit, never inside an emoji or surrogate pair.
         NSUInteger cut = [message rangeOfComposedCharacterSequenceAtIndex: maxLength].location;
-        message = [[message substringToIndex: cut] stringByAppendingString: @"… [truncated]"];
+        message = [message substringToIndex: cut];
+        marker = @"… [truncated]";
     }
+    // Every console entry passes here once: scrub what is kept, after the cut.
+    message = [[GleapConsoleLogScrubber scrubLogText: message] stringByAppendingString: marker];
     return @{
         @"date": [GleapUIHelper getJSStringForNSDate: date],
         @"log": message ?: @"",
@@ -165,7 +210,7 @@ static BOOL GleapDebuggerAttached(void) {
 - (NSArray *)getBufferedConsoleLogs {
     os_unfair_lock_lock(&gleapConsoleLock);
     NSMutableArray *logs = [NSMutableArray arrayWithArray: self.consoleLog];
-    if (!self.consoleLogDisabled) {
+    if (!_consoleLogDisabled) {
         [logs addObjectsFromArray: self.capturedLines];
     }
     os_unfair_lock_unlock(&gleapConsoleLock);
@@ -288,10 +333,15 @@ static BOOL GleapDebuggerAttached(void) {
         }
 
         BOOL skipNSLog = self.streamCaptureActive;
-        NSDate *startTime = [NSDate date];
+        NSSet<NSString *> *systemImageNames = GleapSystemImageNames();
+        // The first entry comes after the log snapshot is taken (about 0.7 s, whatever the window); the
+        // limit is for walking a busy log, so it starts there.
+        NSDate *startTime = nil;
         NSMutableArray *entries = [NSMutableArray arrayWithCapacity: kGleapMaxOSLogEntries + 1];
         for (OSLogEntry *entry in enumerator) {
-            if (-[startTime timeIntervalSinceNow] > kGleapOSLogMaxWallClock) {
+            if (startTime == nil) {
+                startTime = [NSDate date];
+            } else if (-[startTime timeIntervalSinceNow] > kGleapOSLogMaxWallClock) {
                 break;
             }
             if (![entry isKindOfClass: [OSLogEntryLog class]]) {
@@ -302,7 +352,11 @@ static BOOL GleapDebuggerAttached(void) {
             if (message.length == 0 || [message isEqualToString: @"<private>"]) {
                 continue;
             }
-            if (skipNSLog && [logEntry.sender isEqualToString: @"Foundation"] && [logEntry.formatString isEqualToString: @"%s"]) {
+            BOOL isNSLog = [logEntry.sender isEqualToString: @"Foundation"] && [logEntry.formatString isEqualToString: @"%s"];
+            if (isNSLog && skipNSLog) {
+                continue;
+            }
+            if (!isNSLog && logEntry.subsystem.length == 0 && [systemImageNames containsObject: logEntry.sender ?: @""]) {
                 continue;
             }
             NSString *priority = (logEntry.level == OSLogEntryLogLevelError || logEntry.level == OSLogEntryLogLevelFault) ? @"ERROR" : @"INFO";
@@ -339,6 +393,7 @@ static BOOL GleapDebuggerAttached(void) {
     fcntl(readFd, F_SETFD, FD_CLOEXEC);
     fcntl(writeFd, F_SETFD, FD_CLOEXEC);
     fcntl(originalFd, F_SETFD, FD_CLOEXEC);
+    fcntl(originalFd, F_SETNOSIGPIPE, 1);
 
     fflush(targetFd == STDOUT_FILENO ? stdout : stderr);
     if (dup2(writeFd, targetFd) < 0) {
@@ -348,7 +403,7 @@ static BOOL GleapDebuggerAttached(void) {
         return NO;
     }
     close(writeFd);
-    if (targetFd == STDOUT_FILENO) {
+    if (targetFd == STDOUT_FILENO && stdout != NULL && fileno(stdout) == STDOUT_FILENO) {
         // A pipe makes stdout fully buffered: print() lines would sit in the buffer.
         setvbuf(stdout, NULL, _IOLBF, 0);
     }
@@ -383,6 +438,10 @@ static BOOL GleapDebuggerAttached(void) {
                 break;
             }
         }
+    });
+    dispatch_source_set_cancel_handler(source, ^{
+        close(readFd);
+        close(originalFd);
     });
     dispatch_resume(source);
     [self.captureSources addObject: source];

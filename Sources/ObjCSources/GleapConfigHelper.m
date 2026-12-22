@@ -66,25 +66,23 @@
 }
 
 - (void)loadConfig {
-    NSString *path = [NSString stringWithFormat: @"/config/%@?lang=%@", Gleap.sharedInstance.token, GleapTranslationHelper.sharedInstance.language];
+    NSString *path = [NSString stringWithFormat: @"/config/%@?lang=%@", Gleap.sharedInstance.projectId, GleapTranslationHelper.sharedInstance.language];
     NSMutableURLRequest *request = [GleapAPIClient requestWithMethod: @"GET" path: path identity: GleapRequestIdentityNone];
     // The shared API session answers on the main queue, so the config is applied and the app's
     // callbacks run there.
     [GleapAPIClient sendRequest: request completion:^(NSData * _Nullable data,
                                                       NSURLResponse * _Nullable response,
                                                       NSError * _Nullable error) {
-        if (error == nil) {
-            NSString *responseString = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+        if (error == nil && data != nil) {
             NSError *e = nil;
-            NSData *jsonData = [responseString dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *configData = [NSJSONSerialization JSONObjectWithData:jsonData options: NSJSONReadingMutableContainers error: &e];
-            if (e == nil && configData != nil) {
+            NSDictionary *configData = [NSJSONSerialization JSONObjectWithData: (NSData * _Nonnull)data options: NSJSONReadingMutableContainers error: &e];
+            if (e == nil && [configData isKindOfClass: [NSDictionary class]]) {
                 [self configureGleapWithConfig: configData];
                 return;
             }
         }
         
-        NSLog(@"[GLEAP_SDK] Gleap auto-configuration failed. Please check your API key and internet connection.");
+        NSLog(@"[GLEAP_SDK] Gleap auto-configuration failed. Please check your Project ID and internet connection.");
     }];
 }
 

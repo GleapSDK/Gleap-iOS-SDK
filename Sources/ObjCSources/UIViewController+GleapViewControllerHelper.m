@@ -6,6 +6,7 @@
 //
 
 #import "UIViewController+GleapViewControllerHelper.h"
+#import "GleapCore.h"
 #import "GleapUIOverlayHelper.h"
 #import <objc/runtime.h>
 
@@ -40,14 +41,18 @@ static void GleapSwizzleInstanceMethod(Class class, SEL originalSelector, SEL sw
 
 - (void)gleap_viewDidAppear:(BOOL)animated {
     [self gleap_viewDidAppear:animated];
-    
-    [[GleapUIOverlayHelper sharedInstance].uiOverlayViewController updateUIPositions];
+
+    if ([Gleap sharedInstance].initialized) {
+        [[GleapUIOverlayHelper sharedInstance].uiOverlayViewController updateUIPositions];
+    }
 }
 
 - (void)gleap_viewDidDisappear:(BOOL)animated {
     [self gleap_viewDidDisappear:animated];
-    
-    [[GleapUIOverlayHelper sharedInstance].uiOverlayViewController updateUIPositions];
+
+    if ([Gleap sharedInstance].initialized) {
+        [[GleapUIOverlayHelper sharedInstance].uiOverlayViewController updateUIPositions];
+    }
 }
 
 @end

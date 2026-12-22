@@ -1,8 +1,10 @@
 #import "GleapScreenCaptureHelper.h"
 #import "GleapWindowChecker.h"
 #import "GleapCore.h"
-#import "GleapCaptureManager.h"
 #import "GleapCaptureRenderer.h"
+#include <math.h>
+
+static double const kGleapMaxScreenshotBytes = 100.0 * 1024.0 * 1024.0;
 
 @implementation GleapScreenCaptureHelper
 
@@ -47,21 +49,18 @@
             return nil;
         }
         
-        // Check available memory before proceeding
-        if (![self hasEnoughMemoryForScreenshot:screenSize]) {
-            NSLog(@"Gleap: Insufficient memory for screenshot");
-            return nil;
-        }
-        
+        // Compute a scale that stays within the memory budget (smoothly downscaling on 4K/5K displays).
+        CGFloat captureScale = [self captureScaleForWindow:keyWindow size:screenSize];
+
         // Try primary capture method
-        UIImage *capturedImage = [self performPrimaryCaptureForWindow:keyWindow withSize:screenSize];
+        UIImage *capturedImage = [self performPrimaryCaptureForWindow:keyWindow withSize:screenSize scale:captureScale];
         
         // If primary method fails and we have retries left, try alternative methods
         if (!capturedImage && retryCount > 0) {
             NSLog(@"Gleap: Primary capture failed, trying alternative method (retries left: %ld)", (long)retryCount);
             
             // Try alternative capture method
-            capturedImage = [self performAlternativeCaptureForWindow:keyWindow withSize:screenSize];
+            capturedImage = [self performAlternativeCaptureForWindow:keyWindow withSize:screenSize scale:captureScale];
             
             // If still failing, retry with reduced count
             if (!capturedImage) {
@@ -99,42 +98,49 @@
     return nil;
 }
 
-+ (BOOL)hasEnoughMemoryForScreenshot:(CGSize)size {
-    // Calculate approximate memory needed (4 bytes per pixel for RGBA)
-    CGFloat scale = [UIScreen mainScreen].scale;
-    NSUInteger bytesNeeded = (NSUInteger)(size.width * scale * size.height * scale * 4);
-    
-    // Check if we need more than 100MB (arbitrary threshold)
-    if (bytesNeeded > 100 * 1024 * 1024) {
-        NSLog(@"Gleap: Screenshot would require too much memory: %lu bytes", (unsigned long)bytesNeeded);
-        return NO;
++ (CGFloat)captureScaleForWindow:(UIWindow *)window size:(CGSize)size {
+    CGFloat baseScale = window.traitCollection.displayScale;
+    if (baseScale <= 0.0) {
+        baseScale = window.windowScene.screen.scale;
     }
-    
-    return YES;
+    if (baseScale <= 0.0) {
+        baseScale = 1.0;
+    }
+    double pixelArea = (double)size.width * (double)size.height;
+    if (pixelArea <= 0.0) {
+        return baseScale;
+    }
+    double bytesAtBaseScale = pixelArea * (double)baseScale * (double)baseScale * 4.0;
+    if (bytesAtBaseScale <= kGleapMaxScreenshotBytes) {
+        return baseScale;
+    }
+    double maxScale = sqrt(kGleapMaxScreenshotBytes / (pixelArea * 4.0));
+    return (CGFloat)MAX(0.1, MIN((double)baseScale, maxScale));
 }
 
-+ (UIImage *)performPrimaryCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize {
++ (UIImage *)performPrimaryCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize scale:(CGFloat)scale {
     @try {
         UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-        format.scale = [UIScreen mainScreen].scale;
+        format.scale = scale;
         format.opaque = NO; // Allow transparency
         
         UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];
         
         UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
-            @try {
-                if (Gleap.sharedInstance.applicationType == FLUTTER) {
-                    [self drawFlutterViewsInWindow:keyWindow withContext:rendererContext];
-                } else {
-                    [self drawStandardViewInWindow:keyWindow withContext:rendererContext];
+            [GleapCaptureRenderer drawMaskedWindow:keyWindow context:rendererContext.CGContext with:^{
+                @try {
+                    if (Gleap.sharedInstance.applicationType == FLUTTER) {
+                        [self drawFlutterViewsInWindow:keyWindow withContext:rendererContext];
+                    } else {
+                        [self drawStandardViewInWindow:keyWindow withContext:rendererContext];
+                    }
+                } @catch (NSException *innerException) {
+                    NSLog(@"Gleap: Exception during view drawing: %@", innerException.reason);
+                    // Fill with a solid color as fallback
+                    [[UIColor lightGrayColor] setFill];
+                    UIRectFill(CGRectMake(0, 0, screenSize.width, screenSize.height));
                 }
-                [self fillMasksInWindow:keyWindow context:rendererContext.CGContext];
-            } @catch (NSException *innerException) {
-                NSLog(@"Gleap: Exception during view drawing: %@", innerException.reason);
-                // Fill with a solid color as fallback
-                [[UIColor lightGrayColor] setFill];
-                UIRectFill(CGRectMake(0, 0, screenSize.width, screenSize.height));
-            }
+            }];
         }];
         
         return img;
@@ -144,43 +150,38 @@
     }
 }
 
-+ (UIImage *)performAlternativeCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize {
++ (UIImage *)performAlternativeCaptureForWindow:(UIWindow *)keyWindow withSize:(CGSize)screenSize scale:(CGFloat)scale {
     @try {
-        // Alternative method using older UIGraphicsBeginImageContext
-        CGFloat scale = [UIScreen mainScreen].scale;
-        UIGraphicsBeginImageContextWithOptions(screenSize, NO, scale);
-        
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        if (!context) {
-            UIGraphicsEndImageContext();
+        // Alternative method: render the window's layer instead of the view hierarchy.
+        // An empty size gets no image, as the old bitmap context gave none.
+        if (!isfinite(screenSize.width) || !isfinite(screenSize.height) || screenSize.width <= 0 || screenSize.height <= 0) {
             return nil;
         }
-        
-        @try {
-            // Try to render the layer instead of the view hierarchy
-            [keyWindow.layer renderInContext:context];
-            [self fillMasksInWindow:keyWindow context:context];
-        } @catch (NSException *exception) {
-            NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
-            // Fill with placeholder
-            CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
-            CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
-        }
-        
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        
+        UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+        format.scale = scale;
+        format.opaque = NO;
+        format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];
+
+        UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
+            CGContextRef context = rendererContext.CGContext;
+            [GleapCaptureRenderer drawMaskedWindow:keyWindow context:context with:^{
+                @try {
+                    [keyWindow.layer renderInContext:context];
+                } @catch (NSException *exception) {
+                    NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
+                    // Fill with placeholder
+                    CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
+                    CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
+                }
+            }];
+        }];
+
         return image;
     } @catch (NSException *exception) {
         NSLog(@"Gleap: Exception in alternative capture method: %@", exception.reason);
         return nil;
     }
-}
-
-// The views masked with Gleap.maskView and the secure / one-time-code / card text fields are blacked out in bug
-// report screenshots and app replay frames too, as in the screenshots and recordings of capture requests.
-+ (void)fillMasksInWindow:(UIWindow *)keyWindow context:(CGContextRef)context {
-    [GleapCaptureRenderer fillMasksInWindow:keyWindow maskedViews:[[GleapCaptureManager sharedInstance] maskedViews] context:context];
 }
 
 + (void)drawFlutterViewsInWindow:(UIWindow *)keyWindow withContext:(UIGraphicsImageRendererContext *)rendererContext {

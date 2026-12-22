@@ -21,10 +21,11 @@ NSString * const WindowMotionEventUserInfoKey = @"WindowMotionEventUserInfoKey";
 NSString * const WindowMotionEventSubtypeUserInfoKey = @"WindowMotionEventSubtypeUserInfoKey";
 
 - (void)motionBegan:(UIEventSubtype)motion withEvent:(UIEvent *)event {
-    NSDictionary *userInfo = @{
-        WindowMotionEventUserInfoKey: event,
-        WindowMotionEventSubtypeUserInfoKey: [NSNumber numberWithInteger: motion]
-    };
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject: [NSNumber numberWithInteger: motion]
+                                                                       forKey: WindowMotionEventSubtypeUserInfoKey];
+    if (event != nil) {
+        userInfo[WindowMotionEventUserInfoKey] = event;
+    }
     [[NSNotificationCenter defaultCenter] postNotificationName: WindowDidBeginMotionNotification
                                                         object: nil
                                                       userInfo: userInfo];
@@ -32,17 +33,20 @@ NSString * const WindowMotionEventSubtypeUserInfoKey = @"WindowMotionEventSubtyp
 }
 
 - (void)motionEnded:(UIEventSubtype)motion withEvent:(UIEvent *)event {
-    NSDictionary *userInfo = @{
-        WindowMotionEventUserInfoKey: event,
-        WindowMotionEventSubtypeUserInfoKey: [NSNumber numberWithInteger: motion]
-    };
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionaryWithObject: [NSNumber numberWithInteger: motion]
+                                                                       forKey: WindowMotionEventSubtypeUserInfoKey];
+    if (event != nil) {
+        userInfo[WindowMotionEventUserInfoKey] = event;
+    }
     [[NSNotificationCenter defaultCenter] postNotificationName: WindowDidEndMotionNotification
                                                         object: nil
                                                       userInfo: userInfo];
 
+#if !TARGET_OS_MACCATALYST
     if (motion == UIEventSubtypeMotionShake) {
         [Gleap shakeInvocation];
     }
+#endif
     [super motionEnded: motion withEvent: event];
 }
 

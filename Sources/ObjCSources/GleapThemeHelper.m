@@ -175,7 +175,7 @@ NSString * const GleapColorSchemeDark = @"dark";
         style = keyWindow.traitCollection.userInterfaceStyle;
     }
     if (style == UIUserInterfaceStyleUnspecified) {
-        style = UIScreen.mainScreen.traitCollection.userInterfaceStyle;
+        style = UITraitCollection.currentTraitCollection.userInterfaceStyle;
     }
     return style == UIUserInterfaceStyleDark ? GleapColorSchemeDark : GleapColorSchemeLight;
 }

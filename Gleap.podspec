@@ -8,10 +8,10 @@
 
 Pod::Spec.new do |s|
   s.name         = "Gleap"
-  s.version      = "19.3.0"
+  s.version      = "19.12.0"
   s.summary      = "Gleap iOS SDK for customer support, live chat, in-app bug reporting and feedback."
   s.homepage     = "https://www.gleap.ai"
-  s.license      = { :type => 'Commercial', :file => 'LICENSE.md' }
+  s.license      = { :type => 'MIT', :file => 'LICENSE.md' }
   s.author       = { "Gleap" => "hello@gleap.io" }
 
   s.platform     = :ios, '15.0'
@@ -21,6 +21,6 @@ Pod::Spec.new do |s|
   s.public_header_files = 'Sources/ObjCSources/*.h'
   s.resource_bundles = {"Gleap" => ["Sources/PrivacyInfo.xcprivacy"]}
   
-  s.frameworks   = 'UIKit', 'Foundation', 'AVFoundation', 'CoreMedia', 'CoreVideo', 'Network'
+  s.frameworks   = 'UIKit', 'Foundation', 'AVFoundation', 'CoreMedia', 'CoreVideo', 'Network', 'QuickLook', 'UniformTypeIdentifiers'
   s.libraries    = 'z'
 end

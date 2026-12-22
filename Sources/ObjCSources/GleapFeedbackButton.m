@@ -10,10 +10,13 @@
 #import "GleapUIOverlayHelper.h"
 #import "GleapUIHelper.h"
 #import "GleapWindowChecker.h"
+#import "GleapOneSidedBar.h"
 #import "Gleap.h"
 
 static const double BUTTON_SIZE = 56.0;
 static const float NOTIFICATION_BADGE_SIZE = 22.0;
+// What a screen reader calls the button when the project has no button text, as on the web.
+static NSString * const kGleapDefaultButtonName = @"Open support chat";
 
 @implementation GleapFeedbackButton
 
@@ -29,6 +32,9 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
     @try {
         self.autoresizingMask = UIViewAutoresizingNone;
         self.hidden = YES;
+        self.isAccessibilityElement = YES;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        self.accessibilityLabel = kGleapDefaultButtonName;
         
         float padding = (BUTTON_SIZE - (BUTTON_SIZE * 0.64)) / 2.0;
         self.logoView = [[UIImageView alloc] initWithFrame: CGRectMake(padding, padding, BUTTON_SIZE - (padding * 2), BUTTON_SIZE - (padding * 2))];
@@ -76,8 +82,10 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
         } else {
             self.notificationBadgeLabel.text = [NSString stringWithFormat:@"%d", notificationCount];
         }
+        self.accessibilityValue = self.notificationBadgeLabel.text;
     } else {
         self.notificationBadgeView.hidden = YES;
+        self.accessibilityValue = nil;
     }
 }
 
@@ -140,11 +148,20 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
         self.backgroundColor = [GleapUIHelper colorFromHexString: @"#485bff"];
     }
     
+    [self updateAccessibilityLabelWithButtonText: [config objectForKey: @"widgetButtonText"]];
+    
     if ([feedbackButtonPosition containsString: @"CLASSIC"]) {
         [self setupClassicButton];
     } else {
         [self setupModernButton];
     }
+}
+
+- (void)updateAccessibilityLabelWithButtonText:(id)buttonText {
+    NSString *name = [buttonText isKindOfClass: [NSString class]]
+        ? [buttonText stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]]
+        : @"";
+    self.accessibilityLabel = name.length > 0 ? name : kGleapDefaultButtonName;
 }
 
 - (void)setupClassicButton {
@@ -356,6 +373,14 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
             }
         }
 
+        // A bar on one side of the screen is no notch: the button stays out of it in every
+        // orientation, on iPad too. The classic bottom button moves along the bottom edge instead.
+        UIEdgeInsets screenInsets = self.superview != nil ? self.superview.safeAreaInsets : UIEdgeInsetsZero;
+        if (![feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"] && [GleapOneSidedBar isOnOneSideOnlyWithInsets: screenInsets]) {
+            shouldActivateSafeAreaConstraint = YES;
+            shouldActivateEdgeConstraint = NO;
+        }
+
         NSMutableArray *toActivate = [NSMutableArray array];
         NSMutableArray *toDeactivate = [NSMutableArray array];
         
@@ -446,6 +471,12 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
     } @catch (NSException *exception) {
         
     }
+}
+
+// A fold, a rotation or a resized window can move a bar to this side of the screen.
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self orientationDidChange: nil];
 }
 
 - (void)willMoveToSuperview:(UIView *)newSuperview {

@@ -27,10 +27,20 @@
  Returns the UIColor for a given hex string.
  */
 + (UIColor *)colorFromHexString:(NSString *)hexString {
+    if (![hexString isKindOfClass: [NSString class]]) {
+        return [UIColor clearColor];
+    }
+    NSString *trimmed = [hexString stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0) {
+        return [UIColor clearColor];
+    }
     unsigned rgbValue = 0;
-    NSScanner *scanner = [NSScanner scannerWithString:hexString];
-    [scanner setScanLocation:1]; // bypass '#' character
-    [scanner scanHexInt:&rgbValue];
+    NSScanner *scanner = [NSScanner scannerWithString: trimmed];
+    if ([trimmed hasPrefix: @"#"]) {
+        [scanner setScanLocation: 1]; // bypass '#' character
+    }
+    // Black when it is no hex color: a button or header must not disappear.
+    [scanner scanHexInt: &rgbValue];
     return [UIColor colorWithRed:((rgbValue & 0xFF0000) >> 16)/255.0 green:((rgbValue & 0xFF00) >> 8)/255.0 blue:(rgbValue & 0xFF)/255.0 alpha:1.0];
 }
 

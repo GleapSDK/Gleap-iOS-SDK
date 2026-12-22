@@ -201,23 +201,24 @@
 }
 
 - (void)sendMessageWithData:(NSDictionary *)data {
-    [GleapWebViewSupport sendMessage: data toFunction: @"appMessage" inWebView: self.webView];
+    [GleapWebViewSupport sendMessage: data toFunction: @"appMessage" inWebView: self.webView onlyOnPage: Gleap.sharedInstance.modalUrl];
 }
 
 - (void)userContentController:(WKUserContentController *)uC didReceiveScriptMessage:(WKScriptMessage *)message {
     @try {
         if (![message.name isEqualToString:@"gleapModalCallback"]) return;
         if (![GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.modalUrl]) return;
-        NSDictionary *body = message.body;
-        NSString *name = body[@"name"];
-        NSDictionary *data = body[@"data"];
+        if (![message.body isKindOfClass:[NSDictionary class]]) return;
+        NSDictionary *body = (NSDictionary *)message.body;
+        NSString *name = [body[@"name"] isKindOfClass:[NSString class]] ? body[@"name"] : nil;
+        id data = body[@"data"];
         
         if ([name isEqualToString:@"modal-loaded"]) {
             self.webContentLoaded = YES;
             [self sendModalData];
         }
-        else if ([name isEqualToString:@"modal-height"]) {
-            NSNumber *h = data[@"height"];
+        else if ([name isEqualToString:@"modal-height"] && [data isKindOfClass:[NSDictionary class]]) {
+            NSNumber *h = [data[@"height"] isKindOfClass:[NSNumber class]] ? data[@"height"] : nil;
             if (h) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     self.reportedContentHeight = [h floatValue];
@@ -236,7 +237,9 @@
         }
         else if ([name isEqualToString:@"start-custom-action"]) {
             [self hideModal];
-            [GleapOutboundActions notifyCustomAction: data[@"action"]];
+            if ([data isKindOfClass:[NSDictionary class]]) {
+                [GleapOutboundActions notifyCustomAction: data[@"action"]];
+            }
         } else if ([GleapOutboundActions handlesAction: name]) {
             // Conversations, forms, surveys, articles, checklists and links close the modal first.
             [self hideModal];
@@ -248,14 +251,14 @@
 }
 
 - (void)hideModal {
+    // Let go of right away, so nothing brings it back while it fades out (unless a newer modal took its place already).
+    if (self.uiOverlayViewController.modal == self) {
+        self.uiOverlayViewController.modal = nil;
+    }
     [UIView animateWithDuration:0.3 animations:^{
         self.alpha = 0.0;
     } completion:^(BOOL finished) {
         [self removeFromSuperview];
-        // Unless a newer modal has taken this one's place already.
-        if (self.uiOverlayViewController.modal == self) {
-            self.uiOverlayViewController.modal = nil;
-        }
     }];
 }
 
@@ -263,11 +266,17 @@
 decidePolicyForNavigationAction:(WKNavigationAction *)navAction
 decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
 {
+    NSURL *url = navAction.request.URL;
+    NSString *scheme = [url.scheme lowercaseString];
     if (navAction.navigationType == WKNavigationTypeLinkActivated) {
-        NSURL *url = navAction.request.URL;
-        if ([url.scheme isEqualToString:@"mailto"]) {
+        if ([scheme isEqualToString:@"mailto"]) {
             [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
         } else {
+            [self openURLExternally:url];
+        }
+        decisionHandler(WKNavigationActionPolicyCancel);
+    } else if (navAction.targetFrame.isMainFrame && ![GleapWebViewSupport isURL: url sameOriginAsPageURL: Gleap.sharedInstance.modalUrl]) {
+        if ([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"mailto"]) {
             [self openURLExternally:url];
         }
         decisionHandler(WKNavigationActionPolicyCancel);

@@ -23,13 +23,14 @@
 #import "GleapPreFillHelper.h"
 #import "GleapAgentToolHelper.h"
 #import "GleapCaptureManager.h"
+#import "GleapGrant.h"
+#import "GleapProtectedFiles.h"
 #import <objc/runtime.h>
 
-// How long we may take to answer the widget's `collect-ticket-data` request.
-// The widget drops the whole payload once its own timeout elapses, so this stays
-// comfortably below it (see CommunicationManager.sendMessageWithResolver in the
-// messenger).
-static NSTimeInterval const kGleapCollectTicketDataDeadline = 0.4;
+// How long we may take to answer the widget's `collect-ticket-data` request. The widget waits 3 s
+// for an app and then drops the whole payload; reading the unified log takes 0.7 s and more, so a
+// shorter limit leaves os_log and Logger lines out of every ticket.
+static NSTimeInterval const kGleapCollectTicketDataDeadline = 2.0;
 
 // A survey's loading view stays until its page shows something, at the latest this long after the
 // page connected (the messenger shows its own loading view 1 s after it got the survey).
@@ -84,6 +85,8 @@ GLEAP_INTERNAL
 @property (retain, nonatomic) UIView *keyboardScrimView;
 // Surveys: the page has something to show (a card its height, a full screen survey itself).
 @property (assign, nonatomic) BOOL surveyContentShown;
+// Downloads and shows the conversation's protected files (open-protected-file).
+@property (retain, nonatomic) GleapProtectedFiles *protectedFiles;
 
 @end
 
@@ -251,6 +254,8 @@ GLEAP_INTERNAL
 
 - (void)closeWidget: (void (^)(void))completion {
     self.connected = NO;
+    // A survey that never came on screen gets no viewWillDisappear: its timeout would close the next widget.
+    [self invalidateTimeout];
     
     [[GleapWidgetManager sharedInstance] closeWidgetWithAnimation: !self.isCardSurvey andCompletion:^{
         if (completion != nil) {
@@ -267,9 +272,16 @@ GLEAP_INTERNAL
     
     NSMutableDictionary *sessionUpdateData = [[NSMutableDictionary alloc] initWithDictionary: @{
         @"sessionData": currentSession,
-        @"apiUrl": Gleap.sharedInstance.apiUrl,
-        @"sdkKey": Gleap.sharedInstance.token
+        @"apiUrl": GleapObjectOrNull(Gleap.sharedInstance.apiUrl),
+        @"sdkKey": Gleap.sharedInstance.projectId,
+        // Lets the widget hand a verified contact's session over (adopt-session) and have the app
+        // open a protected conversation file (open-protected-file).
+        @"capabilities": @{ @"adoptSession": @(YES), @"openProtectedFile": @(YES) }
     }];
+    
+    // The grant of a signed identify: the Messenger sends it as Gleap-Grant on its own requests.
+    NSString *grant = [[GleapGrant sharedInstance] grantForGleapId: GleapSessionHelper.sharedInstance.currentSession.gleapId];
+    [sessionUpdateData setObject: GleapObjectOrNull(grant) forKey: @"grant"];
     
     // Pass the realtime host (region) to the widget.
     NSString *realtimeHost = Gleap.sharedInstance.realtimeHost;
@@ -281,6 +293,9 @@ GLEAP_INTERNAL
         @"name": @"session-update",
         @"data": sessionUpdateData
     }];
+    
+    // A file waiting for a renewed file session.
+    [self.protectedFiles sessionDidChange];
 }
 
 - (void)sendConfigUpdate {
@@ -293,7 +308,7 @@ GLEAP_INTERNAL
         @"data": @{
             @"config": GleapConfigHelper.sharedInstance.config,
             @"actions": GleapConfigHelper.sharedInstance.projectActions,
-            @"overrideLanguage": GleapTranslationHelper.sharedInstance.language,
+            @"overrideLanguage": GleapObjectOrNull(GleapTranslationHelper.sharedInstance.language),
             @"isApp": @(YES),
             // Surveys 2.0: this SDK fires the survey callbacks from notify-event outbound-sent
             // (surveyCompleted:), so the messenger sends no legacy send-feedback after a completion.
@@ -341,7 +356,8 @@ GLEAP_INTERNAL
 }
 
 - (void)sendMessageWithData:(NSDictionary *)data {
-    [GleapWebViewSupport sendMessage: data toFunction: @"sendMessage" inWebView: self.webView];
+    // Only the Messenger page gets messages (the session, the grant), as on Android.
+    [GleapWebViewSupport sendMessage: data toFunction: @"sendMessage" inWebView: self.webView onlyOnPage: Gleap.sharedInstance.frameUrl];
 }
 
 - (void)stopLoading {
@@ -387,13 +403,11 @@ GLEAP_INTERNAL
 
 #pragma mark - Messages from the widget
 
-- (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message
-{
-    if (![message.name isEqualToString: @"gleapCallback"] || ![GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.frameUrl]) {
-        return;
-    }
-    NSString *name = [message.body objectForKey: @"name"];
-    id messageData = [message.body objectForKey: @"data"];
+- (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message {
+    if (![message.name isEqualToString: @"gleapCallback"] || ![GleapWebViewSupport isTrustedMessage: message forPageURL: Gleap.sharedInstance.frameUrl] || ![message.body isKindOfClass: [NSDictionary class]]) { return; }
+    NSDictionary *body = (NSDictionary *)message.body;
+    NSString *name = [body[@"name"] isKindOfClass: [NSString class]] ? body[@"name"] : nil;
+    id messageData = body[@"data"];
     
     if ([name isEqualToString: @"ping"]) {
         [self widgetDidConnect];
@@ -407,12 +421,20 @@ GLEAP_INTERNAL
         [GleapScreenshotManager sharedInstance].updatedScreenshot = nil;
     } else if ([name isEqualToString: @"close-widget"]) {
         [self closeWidget: nil];
+    } else if ([name isEqualToString: @"adopt-session"]) {
+        if ([messageData isKindOfClass: [NSDictionary class]]) {
+            [[GleapSessionHelper sharedInstance] adoptSessionWithId: [messageData objectForKey: @"gleapId"] hash: [messageData objectForKey: @"gleapHash"]];
+        }
     } else if ([name isEqualToString: @"screenshot-updated"]) {
         [self updateScreenshotFromDataURL: messageData];
     } else if ([name isEqualToString: @"run-custom-action"]) {
         [self runCustomAction: messageData shareToken: [message.body objectForKey: @"shareToken"]];
     } else if ([name isEqualToString: @"open-url"]) {
         [self openURLFromWidget: messageData];
+    } else if ([name isEqualToString: @"open-protected-file"]) {
+        if ([messageData isKindOfClass: [NSDictionary class]]) {
+            [self.protectedFiles openFileAtURL: [messageData objectForKey: @"url"] name: [messageData objectForKey: @"name"]];
+        }
     } else if ([name isEqualToString: @"notify-event"]) {
         [self handleWidgetEvent: messageData];
     } else if ([name isEqualToString: @"send-feedback"]) {
@@ -485,13 +507,13 @@ GLEAP_INTERNAL
 }
 
 - (void)notifyToolExecution:(NSDictionary *)toolExecution {
-    if (Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(onToolExecution:)]) {
+    if ([toolExecution isKindOfClass: [NSDictionary class]] && Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(onToolExecution:)]) {
         [Gleap.sharedInstance.delegate onToolExecution: toolExecution];
     }
 }
 
 - (void)executeFrontendTool:(NSDictionary *)toolCall {
-    if (toolCall == nil) {
+    if (![toolCall isKindOfClass: [NSDictionary class]]) {
         return;
     }
     __weak typeof(self) weakSelf = self;
@@ -504,13 +526,13 @@ GLEAP_INTERNAL
 }
 
 - (void)replyWithTicketData {
-    // The widget waits a fixed, short time for this reply and silently
+    // The widget waits a fixed time for this reply and silently
     // creates the ticket with NO data at all when it is late — not just
     // without console logs, but without environment data, custom data and
     // tags too. So nothing here may block on slow collection: everything
     // except the console log is read from memory and is instant, and the
-    // logs (OSLogStore, regularly slower than the widget will wait) are
-    // collected under a deadline and dropped when they miss it.
+    // unified log (OSLogStore, slow on a busy app) is read under a
+    // deadline and left out when it misses it.
     GleapFeedback *feedback = [[GleapFeedback alloc] init];
     __weak typeof(self) weakSelf = self;
     [feedback prepareDataWithDeadline: kGleapCollectTicketDataDeadline completion:^{
@@ -537,9 +559,10 @@ GLEAP_INTERNAL
 }
 
 - (void)runCustomAction:(NSString *)action shareToken:(NSString *)shareToken {
-    if (action == nil) {
+    if (![action isKindOfClass: [NSString class]]) {
         return;
     }
+    shareToken = [shareToken isKindOfClass: [NSString class]] ? shareToken : nil;
     if (Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(customActionCalled:withShareToken:)]) {
         [Gleap.sharedInstance.delegate customActionCalled: action withShareToken: shareToken];
     }
@@ -550,7 +573,16 @@ GLEAP_INTERNAL
 }
 
 - (void)openURLFromWidget:(NSString *)url {
-    if (url == nil) {
+    if (![url isKindOfClass: [NSString class]]) {
+        return;
+    }
+    // A blob: URL only exists inside the page: nothing outside can open it, and handing it on
+    // as an app link closed the widget.
+    if ([[[url stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString] hasPrefix: @"blob:"]) {
+        return;
+    }
+    // A protected conversation file needs the file session: a browser only gets a 403.
+    if ([self.protectedFiles openFileAtURL: url name: nil]) {
         return;
     }
     if (Gleap.sharedInstance.closeWidgetOnExternalLinkOpen == YES) {
@@ -563,11 +595,11 @@ GLEAP_INTERNAL
 }
 
 - (void)handleWidgetEvent:(NSDictionary *)event {
-    if (event == nil) {
+    if (![event isKindOfClass: [NSDictionary class]]) {
         return;
     }
-    NSString *eventType = [event objectForKey: @"type"];
-    NSDictionary *eventData = [event objectForKey: @"data"];
+    NSString *eventType = [[event objectForKey: @"type"] isKindOfClass: [NSString class]] ? [event objectForKey: @"type"] : nil;
+    NSDictionary *eventData = [[event objectForKey: @"data"] isKindOfClass: [NSDictionary class]] ? [event objectForKey: @"data"] : nil;
     
     if ([eventType isEqualToString: @"flow-started"]) {
         [GleapScreenshotManager sharedInstance].updatedScreenshot = nil;
@@ -633,7 +665,7 @@ GLEAP_INTERNAL
 }
 
 - (void)sendFeedbackFromWidget:(NSDictionary *)messageData {
-    if (messageData == nil) {
+    if (![messageData isKindOfClass: [NSDictionary class]]) {
         return;
     }
     NSDictionary *formData = [messageData objectForKey: @"formData"];
@@ -726,8 +758,17 @@ GLEAP_INTERNAL
 }
 
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)navigationAction windowFeatures:(WKWindowFeatures *)windowFeatures {
-    [GleapWebViewSupport presentURLInSafari: navigationAction.request.URL from: self];
+    if (![self.protectedFiles openFileAtURL: navigationAction.request.URL.absoluteString name: nil]) {
+        [GleapWebViewSupport presentURLInSafari: navigationAction.request.URL from: self];
+    }
     return nil;
+}
+
+- (GleapProtectedFiles *)protectedFiles {
+    if (_protectedFiles == nil) {
+        _protectedFiles = [[GleapProtectedFiles alloc] initWithPresenter: self];
+    }
+    return _protectedFiles;
 }
 
 - (void)createWebView {
@@ -756,20 +797,20 @@ GLEAP_INTERNAL
 
 - (void)sendScreenshotUpdate {
     UIImage *screenshot = [GleapScreenshotManager getScreenshot];
-    if (screenshot == nil) {
-        return;
-    }
-    
-    @try
-    {
-        NSData *data = UIImagePNGRepresentation(screenshot);
-        NSString *base64Data = [data base64EncodedStringWithOptions: 0];
-        [self sendMessageWithData: @{
-            @"name": @"screenshot-update",
-            @"data": [NSString stringWithFormat: @"data:image/png;base64,%@", base64Data]
-        }];
-    }
-    @catch(id exception) {}
+    if (screenshot == nil) { return; }
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @try {
+            NSData *data = UIImagePNGRepresentation(screenshot);
+            NSString *base64Data = [data base64EncodedStringWithOptions: 0];
+            if (base64Data.length == 0) { return; }
+            NSString *image = [@"data:image/png;base64," stringByAppendingString: base64Data];
+            // The controller and its web view must not be released on this thread.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf sendMessageWithData: @{ @"name": @"screenshot-update", @"data": image }];
+            });
+        } @catch(id exception) {}
+    });
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
@@ -841,8 +882,25 @@ GLEAP_INTERNAL
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigationAction.request.URL;
     if (navigationAction.navigationType == WKNavigationTypeLinkActivated) {
-        [GleapWebViewSupport openTappedLink: navigationAction.request.URL from: self];
+        // A protected file opens in the app (it needs the file session), any other link outside.
+        if (![self.protectedFiles openFileAtURL: url.absoluteString name: nil]) {
+            [GleapWebViewSupport openTappedLink: url from: self];
+        }
+        return decisionHandler(WKNavigationActionPolicyCancel);
+    }
+    
+    // The Messenger web view never leaves the Messenger (as on Android): any other main frame
+    // navigation (a script redirect, a form) opens outside, http(s) in Safari, the rest nowhere.
+    if (navigationAction.targetFrame.isMainFrame && ![GleapWebViewSupport isURL: url sameOriginAsPageURL: Gleap.sharedInstance.frameUrl]) {
+        if ([self.protectedFiles openFileAtURL: url.absoluteString name: nil]) {
+            return decisionHandler(WKNavigationActionPolicyCancel);
+        }
+        NSString *scheme = [url.scheme lowercaseString];
+        if ([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"] || [scheme isEqualToString: @"mailto"]) {
+            [GleapWebViewSupport openTappedLink: url from: self];
+        }
         return decisionHandler(WKNavigationActionPolicyCancel);
     }
     

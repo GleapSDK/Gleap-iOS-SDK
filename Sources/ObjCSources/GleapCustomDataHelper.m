@@ -38,6 +38,9 @@
  Attaches custom data, which can be viewed in the Gleap dashboard. New data will be merged with existing custom data.
  */
 + (void)attachCustomData: (NSDictionary *)customData {
+    if (![customData isKindOfClass: [NSDictionary class]]) {
+        return;
+    }
     GleapCustomDataHelper *helper = [GleapCustomDataHelper sharedInstance];
     @synchronized (helper) {
         [helper.customData addEntriesFromDictionary: customData];
@@ -58,6 +61,9 @@
  * Attach one key value pair to existing custom data.
  */
 + (void)setCustomData: (NSString *)value forKey: (NSString *)key {
+    if (value == nil || ![key isKindOfClass: [NSString class]] || key.length == 0) {
+        return;
+    }
     GleapCustomDataHelper *helper = [GleapCustomDataHelper sharedInstance];
     @synchronized (helper) {
         [helper.customData setObject: value forKey: key];
@@ -65,6 +71,9 @@
 }
 
 + (void)setTicketAttributeWithKey:(NSString *)key value:(id)value {
+    if (![key isKindOfClass: [NSString class]] || key.length == 0 || value == nil) {
+        return;
+    }
     GleapCustomDataHelper *helper = [GleapCustomDataHelper sharedInstance];
     @synchronized (helper) {
         @try {
@@ -74,6 +83,9 @@
 }
 
 + (void)unsetTicketAttributeWithKey:(NSString *)key {
+    if (![key isKindOfClass: [NSString class]] || key.length == 0) {
+        return;
+    }
     GleapCustomDataHelper *helper = [GleapCustomDataHelper sharedInstance];
     @synchronized (helper) {
         @try {
@@ -95,6 +107,9 @@
  * Removes one key from existing custom data.
  */
 + (void)removeCustomDataForKey: (NSString *)key {
+    if (![key isKindOfClass: [NSString class]] || key.length == 0) {
+        return;
+    }
     GleapCustomDataHelper *helper = [GleapCustomDataHelper sharedInstance];
     @synchronized (helper) {
         [helper.customData removeObjectForKey: key];

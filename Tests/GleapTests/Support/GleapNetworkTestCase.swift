@@ -95,10 +95,14 @@ class GleapNetworkTestCase: XCTestCase {
         Gleap.setRegion("eu")
         Gleap.setApiUrl(Self.apiUrl)
         Gleap.setWSApiUrl(Self.wsApiUrl)
-        gleap.token = Self.sdkKey
+        gleap.projectId = Self.sdkKey
 
         UserDefaults.standard.removeObject(forKey: "gleapId")
         UserDefaults.standard.removeObject(forKey: "gleapHash")
+        // The grant store is internal to the SDK.
+        if let grants = (NSClassFromString("GleapGrant") as AnyObject?)?.perform(NSSelectorFromString("sharedInstance"))?.takeUnretainedValue() {
+            _ = grants.perform(NSSelectorFromString("clear"))
+        }
         let sessions = GleapSessionHelper.sharedInstance()
         sessions.currentSession = nil
         sessions.openIdentityAction = nil
@@ -107,10 +111,23 @@ class GleapNetworkTestCase: XCTestCase {
         sessions.lastRegisterGleapHash = nil
         sessions.lastIdentifyAction = nil
         sessions.pendingProtectedFileId = nil
+        sessions.setValue(nil, forKey: "identityMode")
+        sessions.setValue(nil, forKey: "signedGrantRequestedFor")
+        sessions.setValue(false, forKey: "signedModeProviderAsked")
 
         let events = GleapEventLogHelper.sharedInstance()
         events.stop()
         events.clear()
+
+        // The socket reconnects on its own, with a delay that grows with every failure, and
+        // stopping the event log does not stop it: a test that started one would leave the
+        // next test waiting out that delay.
+        let socket = GleapWebSocketHelper.sharedInstance()
+        let openSocket = socket.webSocketTask
+        socket.webSocketTask = nil
+        openSocket?.cancel(with: .normalClosure, reason: nil)
+        socket.setValue(nil, forKey: "reconnectURL")
+        socket.setValue(0, forKey: "reconnectFailures")
 
         Gleap.clearCustomData()
         Gleap.clearTicketAttributes()

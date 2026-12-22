@@ -17,7 +17,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, GleapDelegate {
         
         //Gleap.setApiUrl("https://878aed31ea8c.ngrok.app")
         //Gleap.setFrameUrl("https://9307d14a7212.ngrok.app/appnew.html")
-        Gleap.initialize(withToken: "ogWhNhuiZcGWrva5nlDS8l7a78OfaLlV")
+        Gleap.initialize(withProjectId: "ogWhNhuiZcGWrva5nlDS8l7a78OfaLlV")
         
         Gleap.sharedInstance().delegate = self
         
@@ -57,6 +57,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, GleapDelegate {
         userProperty.companyName = "ACME inc.";
         userProperty.customData = ["key1": "Custom data"];
 
+        // Unsigned contact. To sign the user in, pass an identity token from your backend instead:
+        // Gleap.setUserJwt("TOKEN_FROM_YOUR_BACKEND")
         Gleap.identifyContact("user_1234", andData: userProperty)
         
         Gleap.setNetworkLogsBlacklist(["https://api.gleap.io", "..."])

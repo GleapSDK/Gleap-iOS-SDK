@@ -61,6 +61,31 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
     self.log = [[NSMutableArray alloc] init];
     self.streamedLog = [[NSMutableArray alloc] init];
     self.pingBackoff = [[GleapPingBackoff alloc] init];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver: self selector: @selector(appDidEnterBackground) name: UIApplicationDidEnterBackgroundNotification object: nil];
+    [center addObserver: self selector: @selector(appWillEnterForeground) name: UIApplicationWillEnterForegroundNotification object: nil];
+}
+
+- (void)appDidEnterBackground {
+    [self.pageNameTimer invalidate];
+}
+
+- (void)appWillEnterForeground {
+    if (self.eventStreamTimer != nil && Gleap.sharedInstance.applicationType == NATIVE) {
+        [self startPageNameTimer];
+    }
+}
+
+- (void)startPageNameTimer {
+    [self.pageNameTimer invalidate];
+    if (Gleap.sharedInstance.applicationType != NATIVE) {
+        return;
+    }
+    self.pageNameTimer = [NSTimer scheduledTimerWithTimeInterval: 1
+                                                          target: self
+                                                        selector: @selector(lastPageNameUpdate)
+                                                        userInfo: nil
+                                                         repeats: YES];
 }
 
 - (NSMutableArray *)mutableArrayFromArray:(NSArray *)array {
@@ -72,7 +97,9 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
 }
 
 - (NSArray *)getLogs {
-    return self.log;
+    @synchronized (self) {
+        return [self.log copy] ?: @[];
+    }
 }
 
 - (void)checkLogSize {
@@ -94,36 +121,43 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
 }
 
 - (void)logEvent: (NSString *)name {
+    if (![name isKindOfClass: [NSString class]] || name.length == 0) {
+        return;
+    }
     @synchronized (self) {
         self.streamedLog = [self mutableArrayFromArray:self.streamedLog];
         [self checkLogSize];
-        [self.log addObject: @{
+        NSString *date = [self getCurrentJSDate];
+        NSDictionary *entry = @{
             @"name": name,
-            @"date": [self getCurrentJSDate]
-        }];
-        [self.streamedLog addObject: @{
-            @"name": name,
-            @"date": [self getCurrentJSDate]
-        }];
+            @"date": date
+        };
+        [self.log addObject: entry];
+        [self.streamedLog addObject: entry];
         [self trimStreamedLog];
     }
 }
 
 - (void)logEvent: (NSString *)name withData: (NSDictionary *)data {
+    if (![name isKindOfClass: [NSString class]] || name.length == 0) {
+        return;
+    }
     @try {
         @synchronized (self) {
             self.streamedLog = [self mutableArrayFromArray:self.streamedLog];
             [self checkLogSize];
-            [self.log addObject: @{
+            NSString *date = [self getCurrentJSDate];
+            // A copy: the app may change its dictionary while a ping serializes the log.
+            NSDictionary *entry = data != nil ? @{
                 @"name": name,
-                @"data": data,
-                @"date": [self getCurrentJSDate]
-            }];
-            [self.streamedLog addObject: @{
+                @"data": [data copy],
+                @"date": date
+            } : @{
                 @"name": name,
-                @"data": data,
-                @"date": [self getCurrentJSDate]
-            }];
+                @"date": date
+            };
+            [self.log addObject: entry];
+            [self.streamedLog addObject: entry];
             [self trimStreamedLog];
         }
     } @catch (id exp) {
@@ -150,7 +184,7 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
             self.webSocketEnabled = YES;
             // What the SDK can do for capture requests (the server only asks for what it lists).
             NSString *capabilities = [[[GleapCaptureManager sharedInstance] sdkCapabilities] componentsJoinedByString: @","];
-            NSString *urlToConnectTo = [NSString stringWithFormat: @"%@?gleapId=%@&gleapHash=%@&apiKey=%@&sdkVersion=%@%@", [Gleap sharedInstance].wsApiUrl, session.gleapId, session.gleapHash, [Gleap sharedInstance].token, SDK_VERSION, capabilities.length > 0 ? [@"&caps=" stringByAppendingString: capabilities] : @""];
+            NSString *urlToConnectTo = [NSString stringWithFormat: @"%@?gleapId=%@&gleapHash=%@&apiKey=%@&sdkVersion=%@%@", [Gleap sharedInstance].wsApiUrl, session.gleapId, session.gleapHash, [Gleap sharedInstance].projectId, SDK_VERSION, capabilities.length > 0 ? [@"&caps=" stringByAppendingString: capabilities] : @""];
             [[GleapWebSocketHelper sharedInstance] connectToURL: [NSURL URLWithString: urlToConnectTo]];
         }
         
@@ -158,13 +192,8 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
         [self sendEventStreamToServer];
         
         // Two starts in a row both get here before either timer exists: replace, don't add.
-        [self.pageNameTimer invalidate];
+        [self startPageNameTimer];
         [self.eventStreamTimer invalidate];
-        self.pageNameTimer = [NSTimer scheduledTimerWithTimeInterval: 1
-                                                              target: self
-                                                            selector: @selector(lastPageNameUpdate)
-                                                            userInfo: nil
-                                                             repeats: YES];
         
         self.eventStreamTimer = [NSTimer scheduledTimerWithTimeInterval: self.webSocketEnabled ? 3.0 : 10.0
                                              target: self
@@ -176,12 +205,17 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
 
 // Track page views.
 - (void)lastPageNameUpdate {
+    if (
+        Gleap.sharedInstance.applicationType != NATIVE
+        || [UIApplication sharedApplication].applicationState != UIApplicationStateActive
+        || [[GleapWidgetManager sharedInstance] isWidgetVisible]
+    ) {
+        return;
+    }
     NSString *currentViewControllerName = [GleapUIHelper getTopMostViewControllerName];
     if (
         currentViewControllerName != nil
         && ![currentViewControllerName isEqualToString: self.lastPageName]
-        && Gleap.sharedInstance.applicationType == NATIVE
-        && ![[GleapWidgetManager sharedInstance] isWidgetVisible]
     ) {
         self.lastPageName = currentViewControllerName;
         
@@ -210,8 +244,8 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
     
     GleapSession *session = GleapSessionHelper.sharedInstance.currentSession;
     if (
-        [Gleap sharedInstance].token == NULL
-        || [[Gleap sharedInstance].token isEqualToString: @""]
+        [Gleap sharedInstance].projectId == NULL
+        || [[Gleap sharedInstance].projectId isEqualToString: @""]
         || [Gleap sharedInstance].apiUrl == NULL
         || [[Gleap sharedInstance].apiUrl isEqualToString: @""]
         || session == nil

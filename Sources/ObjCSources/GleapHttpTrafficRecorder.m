@@ -20,17 +20,12 @@
 #import <objc/message.h>
 #import <os/lock.h>
 #import "GleapHttpTrafficRecorder.h"
+#import "GleapHttpTrafficFormatting.h"
 #import "GleapCore.h"
 #import "GleapUIHelper.h"
 #import "GleapNetworkLogSanitizer.h"
 
-// Per body (request payload and response text).
-static NSUInteger const kGleapNetworkBodyLimit = 150000;
 static int const kGleapDefaultMaxRequests = 30;
-
-static NSString * const kGleapBodyBinary = @"[binary body omitted]";
-static NSString * const kGleapBodyStreaming = @"[streaming body omitted]";
-static NSString * const kGleapBodyNotCaptured = @"[body not captured]";
 
 static char GleapNetworkRecordKey;
 static char GleapUploadPayloadKey;
@@ -83,17 +78,52 @@ static os_unfair_lock gleapRecordsLock = OS_UNFAIR_LOCK_INIT;
 // subclass calling a hooked superclass doesn't record the same bytes twice.
 static __thread BOOL gleapInsideDataHook = NO;
 
-static NSDictionary *GleapStringHeaders(NSDictionary *headers);
-static NSString *GleapHeaderValue(NSDictionary *headers, NSString *name);
-static BOOL GleapIsStreamingContentType(NSString *contentType);
-static BOOL GleapIsTextContentType(NSString *contentType);
-static NSString *GleapBodyString(NSData *data, NSString *contentType, unsigned long long totalBytes);
-static NSString *GleapErrorText(NSError *error);
-static NSString *GleapStatusText(NSInteger status);
-static NSDate *GleapParseLogDate(id value);
 static void GleapObserveSessionDelegate(NSURLSession *session);
 
 @implementation GleapHttpTrafficRecorder
+
+@synthesize isRecording = _isRecording;
+@synthesize blacklist = _blacklist;
+@synthesize networkLogPropsToIgnore = _networkLogPropsToIgnore;
+
+- (BOOL)isRecording {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    BOOL recording = _isRecording;
+    os_unfair_lock_unlock(&gleapRecordsLock);
+    return recording;
+}
+
+- (void)setIsRecording:(BOOL)isRecording {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    _isRecording = isRecording;
+    os_unfair_lock_unlock(&gleapRecordsLock);
+}
+
+- (NSArray *)blacklist {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    NSArray *copy = [_blacklist copy];
+    os_unfair_lock_unlock(&gleapRecordsLock);
+    return copy;
+}
+
+- (void)setBlacklist:(NSArray *)blacklist {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    _blacklist = [blacklist copy];
+    os_unfair_lock_unlock(&gleapRecordsLock);
+}
+
+- (NSArray *)networkLogPropsToIgnore {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    NSArray *copy = [_networkLogPropsToIgnore copy];
+    os_unfair_lock_unlock(&gleapRecordsLock);
+    return copy;
+}
+
+- (void)setNetworkLogPropsToIgnore:(NSArray *)networkLogPropsToIgnore {
+    os_unfair_lock_lock(&gleapRecordsLock);
+    _networkLogPropsToIgnore = [networkLogPropsToIgnore copy];
+    os_unfair_lock_unlock(&gleapRecordsLock);
+}
 
 + (instancetype)sharedRecorder {
     static GleapHttpTrafficRecorder *shared = nil;
@@ -207,24 +237,51 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     return result;
 }
 
+- (NSArray *)combinedBlacklist {
+    NSMutableArray *blacklist = [NSMutableArray array];
+    NSArray *recorderBlacklist = self.blacklist;
+    if ([recorderBlacklist isKindOfClass: [NSArray class]]) {
+        [blacklist addObjectsFromArray: recorderBlacklist];
+    }
+    NSArray *gleapBlacklist = [Gleap sharedInstance].blacklist;
+    if ([gleapBlacklist isKindOfClass: [NSArray class]]) {
+        [blacklist addObjectsFromArray: gleapBlacklist];
+    }
+    return blacklist;
+}
+
 - (NSArray *)filterNetworkLogs:(NSArray *)networkLogs {
     NSMutableArray *propsToIgnore = [NSMutableArray array];
-    NSMutableArray *blacklist = [NSMutableArray array];
+    NSArray *blacklist = @[];
     @try {
-        if ([self.networkLogPropsToIgnore isKindOfClass: [NSArray class]]) {
-            [propsToIgnore addObjectsFromArray: self.networkLogPropsToIgnore];
+        NSArray *recorderProps = self.networkLogPropsToIgnore;
+        if ([recorderProps isKindOfClass: [NSArray class]]) {
+            [propsToIgnore addObjectsFromArray: recorderProps];
         }
-        if ([[Gleap sharedInstance].networkLogPropsToIgnore isKindOfClass: [NSArray class]]) {
-            [propsToIgnore addObjectsFromArray: [Gleap sharedInstance].networkLogPropsToIgnore];
+        NSArray *gleapProps = [Gleap sharedInstance].networkLogPropsToIgnore;
+        if ([gleapProps isKindOfClass: [NSArray class]]) {
+            [propsToIgnore addObjectsFromArray: gleapProps];
         }
-        if ([self.blacklist isKindOfClass: [NSArray class]]) {
-            [blacklist addObjectsFromArray: self.blacklist];
-        }
-        if ([[Gleap sharedInstance].blacklist isKindOfClass: [NSArray class]]) {
-            [blacklist addObjectsFromArray: [Gleap sharedInstance].blacklist];
-        }
+        blacklist = [self combinedBlacklist];
     } @catch (NSException *exception) {}
-    return [GleapNetworkLogSanitizer sanitizeNetworkLogs: networkLogs propsToIgnore: propsToIgnore blacklist: blacklist];
+    return [GleapNetworkLogSanitizer sanitizeNetworkLogs: [self logsWithoutInternalHosts: networkLogs] propsToIgnore: propsToIgnore blacklist: blacklist];
+}
+
+// A Gleap URL set after recording started is only known now: drop its requests before they are sent.
+- (NSArray *)logsWithoutInternalHosts:(NSArray *)networkLogs {
+    if (![networkLogs isKindOfClass: [NSArray class]]) {
+        return networkLogs;
+    }
+    NSArray<NSString *> *hosts = [self currentInternalHosts];
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity: networkLogs.count];
+    for (id log in networkLogs) {
+        id url = [log isKindOfClass: [NSDictionary class]] ? log[@"url"] : nil;
+        NSString *host = [url isKindOfClass: [NSString class]] ? [[NSURL URLWithString: url].host lowercaseString] : nil;
+        if (host == nil || ![hosts containsObject: host]) {
+            [kept addObject: log];
+        }
+    }
+    return kept;
 }
 
 + (NSArray *)mergeNetworkLogs:(NSArray *)networkLogs withExternalNetworkLogs:(NSArray *)externalNetworkLogs {
@@ -238,7 +295,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
         if (![log isKindOfClass: [NSDictionary class]]) {
             continue;
         }
-        NSDate *start = GleapParseLogDate(log[@"date"]);
+        NSDate *start = [GleapHttpTrafficFormatting parseLogDate: log[@"date"]];
         if (start == nil || ![log[@"url"] isKindOfClass: [NSString class]]) {
             continue;
         }
@@ -253,7 +310,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     for (id external in externalNetworkLogs) {
         if ([external isKindOfClass: [NSDictionary class]] && spans.count > 0) {
             NSDictionary *log = (NSDictionary *)external;
-            NSDate *date = GleapParseLogDate(log[@"date"]);
+            NSDate *date = [GleapHttpTrafficFormatting parseLogDate: log[@"date"]];
             if (date != nil && [log[@"url"] isKindOfClass: [NSString class]]) {
                 NSString *key = [NSString stringWithFormat: @"%@ %@", [[log[@"type"] description] uppercaseString], log[@"url"]];
                 NSTimeInterval time = date.timeIntervalSince1970;
@@ -276,18 +333,31 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
 
 #pragma mark - Records
 
-// Hosts of a custom API or frame URL: the SDK's own traffic is never logged.
-- (void)updateInternalHosts {
-    NSMutableArray *hosts = [NSMutableArray array];
+// Hosts of custom Gleap URLs: the SDK's own traffic is never logged.
+- (NSArray<NSString *> *)currentInternalHosts {
+    NSMutableArray<NSString *> *hosts = [NSMutableArray array];
     @try {
-        NSArray *urls = @[[Gleap sharedInstance].apiUrl ?: @"", [Gleap sharedInstance].frameUrl ?: @"", [Gleap sharedInstance].wsApiUrl ?: @""];
+        Gleap *gleap = [Gleap sharedInstance];
+        NSArray *urls = @[
+            gleap.apiUrl ?: @"", gleap.frameUrl ?: @"", gleap.wsApiUrl ?: @"",
+            gleap.bannerUrl ?: @"", gleap.modalUrl ?: @""
+        ];
         for (NSString *urlString in urls) {
             NSString *host = [[NSURL URLWithString: urlString].host lowercaseString];
             if (host.length > 0 && ![hosts containsObject: host]) {
                 [hosts addObject: host];
             }
         }
+        NSString *realtimeHost = [gleap.realtimeHost lowercaseString];
+        if (realtimeHost.length > 0 && ![hosts containsObject: realtimeHost]) {
+            [hosts addObject: realtimeHost];
+        }
     } @catch (NSException *exception) {}
+    return hosts;
+}
+
+- (void)updateInternalHosts {
+    NSArray<NSString *> *hosts = [self currentInternalHosts];
     os_unfair_lock_lock(&gleapRecordsLock);
     self.internalHosts = hosts;
     os_unfair_lock_unlock(&gleapRecordsLock);
@@ -335,7 +405,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     if (url == nil || !([scheme isEqualToString: @"http"] || [scheme isEqualToString: @"https"])) {
         return;
     }
-    if ([self isInternalURL: url]) {
+    if ([self isInternalURL: url] || [GleapNetworkLogSanitizer isURLBlacklisted: url.absoluteString blacklist: [self combinedBlacklist]]) {
         return;
     }
 
@@ -343,7 +413,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     record.startDate = [NSDate date];
     record.method = [(request.HTTPMethod ?: @"GET") uppercaseString];
     record.url = url.absoluteString ?: @"";
-    record.requestHeaders = GleapStringHeaders(request.allHTTPHeaderFields);
+    record.requestHeaders = [GleapHttpTrafficFormatting stringHeaders: request.allHTTPHeaderFields];
     record.isDownload = [task isKindOfClass: [NSURLSessionDownloadTask class]];
     record.task = task;
 
@@ -351,19 +421,24 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     if (uploadPayload != nil) {
         record.requestPayload = uploadPayload;
     } else if (request.HTTPBody != nil) {
-        record.requestPayload = GleapBodyString(request.HTTPBody, GleapHeaderValue(record.requestHeaders, @"Content-Type"), request.HTTPBody.length);
+        record.requestPayload = [GleapHttpTrafficFormatting bodyStringForData: request.HTTPBody
+                                                                  contentType: [GleapHttpTrafficFormatting headerValue: record.requestHeaders name: @"Content-Type"]
+                                                                   totalBytes: request.HTTPBody.length];
     } else if (request.HTTPBodyStream != nil) {
-        record.requestPayload = kGleapBodyStreaming;
+        record.requestPayload = [GleapHttpTrafficFormatting streamingBodyPlaceholder];
     } else if ([task isKindOfClass: [NSURLSessionUploadTask class]]) {
         // Swift async upload(for:from:) passes the body out of reach.
-        record.requestPayload = kGleapBodyNotCaptured;
+        record.requestPayload = [GleapHttpTrafficFormatting notCapturedBodyPlaceholder];
     } else {
         record.requestPayload = @"";
     }
 
-    objc_setAssociatedObject(task, &GleapNetworkRecordKey, record, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-
     os_unfair_lock_lock(&gleapRecordsLock);
+    if (objc_getAssociatedObject(task, &GleapNetworkRecordKey) != nil) {
+        os_unfair_lock_unlock(&gleapRecordsLock);
+        return;
+    }
+    objc_setAssociatedObject(task, &GleapNetworkRecordKey, record, OBJC_ASSOCIATION_RETAIN);
     [self.records addObject: record];
     [self trimRecords];
     os_unfair_lock_unlock(&gleapRecordsLock);
@@ -393,7 +468,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
         [GleapHttpTrafficRecorder applyCompletionToRecord: record response: response error: error];
     }
     if (data != nil && record.bodyState != GleapBodyStateBinary && record.bodyState != GleapBodyStateStreaming) {
-        NSUInteger captured = MIN(data.length, kGleapNetworkBodyLimit);
+        NSUInteger captured = MIN(data.length, [GleapHttpTrafficFormatting bodyLimit]);
         record.responseBody = [[data subdataWithRange: NSMakeRange(0, captured)] mutableCopy];
         record.responseBytes = data.length;
         record.bodyState = GleapBodyStateCaptured;
@@ -412,18 +487,19 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     NSURLResponse *response = task.response;
     os_unfair_lock_lock(&gleapRecordsLock);
     if (record.bodyState == GleapBodyStateUnknown) {
-        NSString *contentType = [response isKindOfClass: [NSHTTPURLResponse class]] ? GleapHeaderValue(((NSHTTPURLResponse *)response).allHeaderFields, @"Content-Type") : nil;
-        if (GleapIsStreamingContentType(contentType)) {
+        NSString *contentType = [response isKindOfClass: [NSHTTPURLResponse class]] ? [GleapHttpTrafficFormatting headerValue: ((NSHTTPURLResponse *)response).allHeaderFields name: @"Content-Type"] : nil;
+        if ([GleapHttpTrafficFormatting isStreamingContentType: contentType]) {
             record.bodyState = GleapBodyStateStreaming;
-        } else if (contentType.length > 0 && !GleapIsTextContentType(contentType)) {
+        } else if (contentType.length > 0 && ![GleapHttpTrafficFormatting isTextContentType: contentType]) {
             record.bodyState = GleapBodyStateBinary;
         } else {
             record.bodyState = GleapBodyStateCapturing;
             record.responseBody = [NSMutableData data];
         }
     }
-    if (record.bodyState == GleapBodyStateCapturing && record.responseBody.length < kGleapNetworkBodyLimit) {
-        NSUInteger remaining = kGleapNetworkBodyLimit - record.responseBody.length;
+    NSUInteger limit = [GleapHttpTrafficFormatting bodyLimit];
+    if (record.bodyState == GleapBodyStateCapturing && record.responseBody.length < limit) {
+        NSUInteger remaining = limit - record.responseBody.length;
         [record.responseBody appendData: data.length <= remaining ? data : [data subdataWithRange: NSMakeRange(0, remaining)]];
     }
     record.responseBytes += data.length;
@@ -437,16 +513,16 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     if ([response isKindOfClass: [NSHTTPURLResponse class]]) {
         NSHTTPURLResponse *httpResponse = (NSHTTPURLResponse *)response;
         record.status = httpResponse.statusCode;
-        record.responseHeaders = GleapStringHeaders(httpResponse.allHeaderFields);
-        record.responseContentType = GleapHeaderValue(record.responseHeaders, @"Content-Type");
+        record.responseHeaders = [GleapHttpTrafficFormatting stringHeaders: httpResponse.allHeaderFields];
+        record.responseContentType = [GleapHttpTrafficFormatting headerValue: record.responseHeaders name: @"Content-Type"];
     }
     if (error != nil) {
-        record.errorText = GleapErrorText(error);
+        record.errorText = [GleapHttpTrafficFormatting errorTextForError: error];
     }
     if (record.bodyState == GleapBodyStateUnknown) {
-        if (GleapIsStreamingContentType(record.responseContentType)) {
+        if ([GleapHttpTrafficFormatting isStreamingContentType: record.responseContentType]) {
             record.bodyState = GleapBodyStateStreaming;
-        } else if (record.responseContentType.length > 0 && !GleapIsTextContentType(record.responseContentType)) {
+        } else if (record.responseContentType.length > 0 && ![GleapHttpTrafficFormatting isTextContentType: record.responseContentType]) {
             record.bodyState = GleapBodyStateBinary;
         }
     }
@@ -469,12 +545,13 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     }
 
     log[@"duration"] = @((NSInteger)llround([record.endDate timeIntervalSinceDate: record.startDate] * 1000.0));
-    log[@"success"] = [NSNumber numberWithBool: record.errorText == nil];
+    // As on Android and in the JavaScript SDK: a response arrived (any status). The dashboard reads the status itself.
+    log[@"success"] = @(record.errorText == nil);
 
     NSMutableDictionary *response = [NSMutableDictionary dictionary];
     if (record.status > 0) {
         response[@"status"] = @(record.status);
-        response[@"statusText"] = GleapStatusText(record.status);
+        response[@"statusText"] = [GleapHttpTrafficFormatting statusTextForCode: record.status];
         response[@"headers"] = record.responseHeaders ?: @{};
         response[@"responseText"] = [self responseTextForRecord: record];
     }
@@ -488,15 +565,19 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
 + (NSString *)responseTextForRecord:(GleapNetworkRecord *)record {
     switch (record.bodyState) {
         case GleapBodyStateBinary:
-            return kGleapBodyBinary;
+            return [GleapHttpTrafficFormatting binaryBodyPlaceholder];
         case GleapBodyStateStreaming:
-            return kGleapBodyStreaming;
+            return [GleapHttpTrafficFormatting streamingBodyPlaceholder];
         case GleapBodyStateCapturing:
         case GleapBodyStateCaptured:
-            return GleapBodyString(record.responseBody, record.responseContentType, record.responseBytes);
+            return [GleapHttpTrafficFormatting bodyStringForData: record.responseBody contentType: record.responseContentType totalBytes: record.responseBytes];
         case GleapBodyStateUnknown:
         default:
-            return kGleapBodyNotCaptured;
+            // These answers never have a body, so nothing is missing.
+            if (record.status == 204 || record.status == 304 || [record.method isEqualToString: @"HEAD"]) {
+                return @"";
+            }
+            return [GleapHttpTrafficFormatting notCapturedBodyPlaceholder];
     }
 }
 
@@ -711,14 +792,15 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
         return;
     }
     @try {
-        NSString *payload = kGleapBodyNotCaptured;
+        NSString *payload = [GleapHttpTrafficFormatting notCapturedBodyPlaceholder];
         if ([bodyDataOrFile isKindOfClass: [NSData class]]) {
             NSData *body = (NSData *)bodyDataOrFile;
-            NSString *contentType = GleapHeaderValue(request.allHTTPHeaderFields, @"Content-Type");
-            NSData *prefix = body.length > kGleapNetworkBodyLimit ? [body subdataWithRange: NSMakeRange(0, kGleapNetworkBodyLimit)] : body;
-            payload = GleapBodyString(prefix, contentType, body.length);
+            NSString *contentType = [GleapHttpTrafficFormatting headerValue: request.allHTTPHeaderFields name: @"Content-Type"];
+            NSUInteger limit = [GleapHttpTrafficFormatting bodyLimit];
+            NSData *prefix = body.length > limit ? [body subdataWithRange: NSMakeRange(0, limit)] : body;
+            payload = [GleapHttpTrafficFormatting bodyStringForData: prefix contentType: contentType totalBytes: body.length];
         }
-        objc_setAssociatedObject(task, &GleapUploadPayloadKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(task, &GleapUploadPayloadKey, payload, OBJC_ASSOCIATION_RETAIN);
     } @catch (NSException *exception) {}
 }
 
@@ -819,144 +901,4 @@ static void GleapObserveSessionDelegate(NSURLSession *session) {
             class_addMethod(delegateClass, selector, hook, method_getTypeEncoding(method));
         }
     } @catch (NSException *exception) {}
-}
-
-#pragma mark - Helpers
-
-static NSDictionary *GleapStringHeaders(NSDictionary *headers) {
-    NSMutableDictionary *result = [NSMutableDictionary dictionary];
-    if (![headers isKindOfClass: [NSDictionary class]]) {
-        return result;
-    }
-    for (id key in headers) {
-        id value = headers[key];
-        if (![key isKindOfClass: [NSString class]]) {
-            continue;
-        }
-        if ([value isKindOfClass: [NSString class]]) {
-            result[key] = value;
-        } else if ([value isKindOfClass: [NSArray class]]) {
-            result[key] = [(NSArray *)value componentsJoinedByString: @", "];
-        } else if (value != nil) {
-            result[key] = [value description];
-        }
-    }
-    return result;
-}
-
-static NSString *GleapHeaderValue(NSDictionary *headers, NSString *name) {
-    if (![headers isKindOfClass: [NSDictionary class]]) {
-        return nil;
-    }
-    for (id key in headers) {
-        if ([key isKindOfClass: [NSString class]] && [(NSString *)key caseInsensitiveCompare: name] == NSOrderedSame) {
-            id value = headers[key];
-            return [value isKindOfClass: [NSString class]] ? value : nil;
-        }
-    }
-    return nil;
-}
-
-static BOOL GleapIsStreamingContentType(NSString *contentType) {
-    if (contentType.length == 0) {
-        return NO;
-    }
-    NSString *type = [contentType lowercaseString];
-    for (NSString *streamingType in @[@"text/event-stream", @"x-ndjson", @"stream+json", @"multipart/x-mixed-replace", @"grpc"]) {
-        if ([type containsString: streamingType]) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
-static BOOL GleapIsTextContentType(NSString *contentType) {
-    if (contentType.length == 0) {
-        return NO;
-    }
-    NSString *type = [contentType lowercaseString];
-    for (NSString *textType in @[@"json", @"xml", @"text/", @"javascript", @"x-www-form-urlencoded", @"graphql"]) {
-        if ([type containsString: textType]) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
-// Text of a captured body (at most kGleapNetworkBodyLimit bytes of totalBytes) or a marker.
-// Without a content type the body is kept only when it is valid UTF-8.
-static NSString *GleapBodyString(NSData *data, NSString *contentType, unsigned long long totalBytes) {
-    if (data == nil || data.length == 0) {
-        return @"";
-    }
-    if (GleapIsStreamingContentType(contentType)) {
-        return kGleapBodyStreaming;
-    }
-    BOOL knownText = GleapIsTextContentType(contentType);
-    if (contentType.length > 0 && !knownText) {
-        return kGleapBodyBinary;
-    }
-
-    NSData *bytes = data.length > kGleapNetworkBodyLimit ? [data subdataWithRange: NSMakeRange(0, kGleapNetworkBodyLimit)] : data;
-    NSString *text = [[NSString alloc] initWithData: bytes encoding: NSUTF8StringEncoding];
-    // A cut at the limit can split a multi-byte character.
-    for (NSUInteger trim = 1; text == nil && trim <= 3 && bytes.length > trim && totalBytes > bytes.length; trim++) {
-        text = [[NSString alloc] initWithData: [bytes subdataWithRange: NSMakeRange(0, bytes.length - trim)] encoding: NSUTF8StringEncoding];
-    }
-    if (text == nil && knownText) {
-        text = [[NSString alloc] initWithData: bytes encoding: NSISOLatin1StringEncoding];
-    }
-    if (text == nil) {
-        return kGleapBodyBinary;
-    }
-    if (totalBytes > bytes.length) {
-        return [text stringByAppendingFormat: @"\n… [truncated, %llu bytes]", totalBytes];
-    }
-    return text;
-}
-
-static NSString *GleapErrorText(NSError *error) {
-    if (error == nil) {
-        return nil;
-    }
-    NSString *description = error.localizedDescription ?: @"Request failed";
-    return [NSString stringWithFormat: @"%@ (%@ %ld)", description, error.domain ?: @"", (long)error.code];
-}
-
-// The server's reason phrase isn't exposed by NSHTTPURLResponse; use the standard one.
-static NSString *GleapStatusText(NSInteger status) {
-    static NSDictionary<NSNumber *, NSString *> *reasonPhrases = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        reasonPhrases = @{
-            @200: @"OK", @201: @"Created", @202: @"Accepted", @204: @"No Content", @206: @"Partial Content",
-            @301: @"Moved Permanently", @302: @"Found", @303: @"See Other", @304: @"Not Modified", @307: @"Temporary Redirect", @308: @"Permanent Redirect",
-            @400: @"Bad Request", @401: @"Unauthorized", @402: @"Payment Required", @403: @"Forbidden", @404: @"Not Found", @405: @"Method Not Allowed",
-            @406: @"Not Acceptable", @408: @"Request Timeout", @409: @"Conflict", @410: @"Gone", @412: @"Precondition Failed", @413: @"Content Too Large",
-            @415: @"Unsupported Media Type", @422: @"Unprocessable Content", @429: @"Too Many Requests",
-            @500: @"Internal Server Error", @501: @"Not Implemented", @502: @"Bad Gateway", @503: @"Service Unavailable", @504: @"Gateway Timeout"
-        };
-    });
-    NSString *phrase = reasonPhrases[@(status)];
-    if (phrase != nil) {
-        return phrase;
-    }
-    return [[NSHTTPURLResponse localizedStringForStatusCode: status] capitalizedString] ?: @"";
-}
-
-// ISO 8601 with or without fractional seconds (other formats are not matched).
-static NSDate *GleapParseLogDate(id value) {
-    if (![value isKindOfClass: [NSString class]]) {
-        return nil;
-    }
-    static NSISO8601DateFormatter *withFraction = nil;
-    static NSISO8601DateFormatter *withoutFraction = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        withFraction = [[NSISO8601DateFormatter alloc] init];
-        withFraction.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
-        withoutFraction = [[NSISO8601DateFormatter alloc] init];
-        withoutFraction.formatOptions = NSISO8601DateFormatWithInternetDateTime;
-    });
-    return [withFraction dateFromString: value] ?: [withoutFraction dateFromString: value];
 }

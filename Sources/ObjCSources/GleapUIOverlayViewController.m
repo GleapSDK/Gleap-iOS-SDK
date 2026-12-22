@@ -7,7 +7,9 @@
 
 #import "GleapUIOverlayViewController.h"
 #import "GleapUIOverlayViewController+Internal.h"
+#import "GleapBanner+Internal.h"
 #import "GleapNotificationCardFactory.h"
+#import "GleapNotificationButtonRow.h"
 #import "GleapSessionHelper.h"
 #import "GleapConfigHelper.h"
 #import "GleapTranslationHelper.h"
@@ -22,6 +24,14 @@
 
 - (UIWindow *)getKeyWindow {
     return [GleapWindowChecker getKeyWindow];
+}
+
+// The string at `path` in a server notification, nil when any step has another type.
++ (NSString *)stringAtPath:(NSArray<NSString *> *)path in:(id)object {
+    for (NSString *key in path) {
+        object = [object isKindOfClass: [NSDictionary class]] ? [(NSDictionary *)object objectForKey: key] : nil;
+    }
+    return [object isKindOfClass: [NSString class]] ? object : nil;
 }
 
 - (void)performNotificationAction:(UITapGestureRecognizer *)sender {
@@ -43,9 +53,9 @@
 
     NSDictionary *notification = [self.internalNotifications objectAtIndex: tag];
     if (notification != nil) {
-        NSString *shareToken = [notification valueForKeyPath: @"data.conversation.shareToken"];
-        NSString *newsId = [notification valueForKeyPath: @"data.news.id"];
-        NSString *checklistId = [notification valueForKeyPath: @"data.checklist.id"];
+        NSString *shareToken = [GleapUIOverlayViewController stringAtPath: @[@"data", @"conversation", @"shareToken"] in: notification];
+        NSString *newsId = [GleapUIOverlayViewController stringAtPath: @[@"data", @"news", @"id"] in: notification];
+        NSString *checklistId = [GleapUIOverlayViewController stringAtPath: @[@"data", @"checklist", @"id"] in: notification];
         if (shareToken != nil) {
             [Gleap openConversation: shareToken];
         } else if (newsId != nil) {
@@ -104,15 +114,13 @@
         return;
     }
 
-    BOOL opened = [Gleap isOpened];
-
     self.feedbackButton = [[GleapFeedbackButton alloc] initWithFrame: CGRectMake(0, 0, 54.0, 54.0)];
     [keyWindow addSubview: self.feedbackButton];
     self.feedbackButton.layer.zPosition = INT_MAX;
     [self.feedbackButton applyConfig];
-    [self.feedbackButton setUserInteractionEnabled: !opened];
+    [self.feedbackButton setUserInteractionEnabled: ![Gleap isOpened]];
     [self.feedbackButton setNotificationCount: self.lastNotificationCount];
-    self.feedbackButton.alpha = opened ? 0.0 : 1.0;
+    [self updateOverlayAlphas];
 
     UITapGestureRecognizer *feedbackButtonGesture =
     [[UITapGestureRecognizer alloc] initWithTarget: self
@@ -288,7 +296,7 @@
         // Configure with data and fade in
         [self.modal setupWithData:modalData];
         [UIView animateWithDuration:0.3 animations:^{
-            self.modal.alpha = 1.0;
+            [self updateOverlayAlphas];
         }];
     });
 }
@@ -297,25 +305,23 @@
     self.internalNotifications = notifications;
     [self renderNotifications];
 
-    // Hide the button if notifications are available and it's a classic button left or right.
-    NSDictionary *config = GleapConfigHelper.sharedInstance.config;
-    if (config != nil) {
-        NSString *feedbackButtonPosition = [config objectForKey: @"feedbackButtonPosition"];
-        // Hide feedback button.
-        if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_LEFT"] || [feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC"] || [feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"]) {
-            if (![Gleap isOpened]) {
-                if (notifications != nil && notifications.count > 0) {
-                    [UIView animateWithDuration: 0.3f animations:^{
-                        self.feedbackButton.alpha = 0.0;
-                    } completion:^(BOOL finished) {}];
-                } else {
-                    [UIView animateWithDuration: 0.3f animations:^{
-                            self.feedbackButton.alpha = 1.0;
-                    } completion:^(BOOL finished) {}];
-                }
-            }
-        }
-    }
+    [UIView animateWithDuration: 0.3f animations:^{
+        [self updateOverlayAlphas];
+    }];
+}
+
+// The message cards take the place of a classic tab.
+- (BOOL)notificationsReplaceFeedbackButton {
+    id position = [GleapConfigHelper.sharedInstance.config objectForKey: @"feedbackButtonPosition"];
+    return self.internalNotifications.count > 0
+        && [@[@"BUTTON_CLASSIC", @"BUTTON_CLASSIC_LEFT", @"BUTTON_CLASSIC_BOTTOM"] containsObject: position ?: @""];
+}
+
+- (void)updateOverlayAlphas {
+    BOOL opened = [Gleap isOpened];
+    self.feedbackButton.alpha = opened || [self notificationsReplaceFeedbackButton] ? 0.0 : 1.0;
+    self.banner.alpha = opened || !self.banner.shown ? 0.0 : 1.0;
+    self.modal.alpha = opened ? 0.0 : 1.0;
 }
 
 - (void)updateNotificationCount:(int)notificationCount {
@@ -328,45 +334,18 @@
     // refresh its state. updateUI is invoked on most lifecycle / config events.
     [self ensureOverlayAttachedToKeyWindow];
 
-    if ([Gleap isOpened]) {
+    BOOL opened = [Gleap isOpened];
+    if (opened) {
         self.internalNotifications = [[NSMutableArray alloc] init];
-
-        [UIView animateWithDuration:0.1f animations:^{
-            self.feedbackButton.alpha = 0.0;
-            if (self.banner != nil) {
-                self.banner.alpha = 0.0;
-            }
-            if (self.modal != nil) {
-                self.modal.alpha = 0.0;
-            }
-        } completion:^(BOOL finished) {
-            [self.feedbackButton setUserInteractionEnabled: NO];
-            if (self.banner != nil) {
-                [self.banner setUserInteractionEnabled: NO];
-            }
-            if (self.modal != nil) {
-                [self.modal setUserInteractionEnabled: NO];
-            }
-        }];
-    } else {
-        [UIView animateWithDuration:0.3f animations:^{
-            self.feedbackButton.alpha = 1.0;
-            if (self.banner != nil) {
-                self.banner.alpha = 1.0;
-            }
-            if (self.modal != nil) {
-                self.modal.alpha = 1.0;
-            }
-        } completion:^(BOOL finished) {
-            [self.feedbackButton setUserInteractionEnabled: YES];
-            if (self.banner != nil) {
-                [self.banner setUserInteractionEnabled: YES];
-            }
-            if (self.modal != nil) {
-                [self.modal setUserInteractionEnabled: YES];
-            }
-        }];
     }
+    [UIView animateWithDuration: opened ? 0.1f : 0.3f animations:^{
+        [self updateOverlayAlphas];
+    } completion:^(BOOL finished) {
+        BOOL interactive = ![Gleap isOpened];
+        [self.feedbackButton setUserInteractionEnabled: interactive];
+        [self.banner setUserInteractionEnabled: interactive];
+        [self.modal setUserInteractionEnabled: interactive];
+    }];
 
     [self.feedbackButton updateVisibility];
     [self renderNotifications];
@@ -398,6 +377,7 @@
         if (self.internalNotifications.count <= 0) {
             self.lastRenderedNotificationCount = 0;
             self.lastRenderedFrontOutboundId = nil;
+            [self redrawNotificationsWhenWindowResizes: nil];
             return;
         }
 
@@ -407,6 +387,9 @@
 
         // Render notification views.
         UIView *window = [self getKeyWindow];
+        // The cards are drawn for this window size; a rotation or a fold draws them again.
+        [self redrawNotificationsWhenWindowResizes: window];
+        [window layoutIfNeeded];
         CGFloat width = (window.frame.size.width * 0.9);
         if (width > 320) {
             width = 320;
@@ -424,14 +407,21 @@
         // Build the cards oldest → newest, so the newest ends up last — the
         // front card of the stack, and the bottom card of the expanded list.
         for (NSDictionary *notification in self.internalNotifications) {
-            UIView *localNotificationView = [GleapNotificationCardFactory createNotificationViewFor: notification andWith: width];
-            if (localNotificationView != nil) {
-                localNotificationView.tag = [self.internalNotifications indexOfObject: notification];
+            GleapNotificationButtonRow *buttonRow = [self buttonRowForNotification: notification width: width];
+            NSInteger lineLimit = [self messageLineLimitInWindow: window aboveButtonRow: buttonRow];
+            UIView *cardView = [GleapNotificationCardFactory createNotificationViewFor: notification andWith: width messageLineLimit: lineLimit];
+            if (cardView != nil) {
+                NSInteger notificationIndex = [self.internalNotifications indexOfObject: notification];
+                cardView.tag = notificationIndex;
 
+                // On the card's box only, so a tap on its reply buttons never opens it too.
                 UITapGestureRecognizer *performNotificationActionGesture =
                 [[UITapGestureRecognizer alloc] initWithTarget:self
                                                         action:@selector(performNotificationAction:)];
-                [localNotificationView addGestureRecognizer: performNotificationActionGesture];
+                [cardView addGestureRecognizer: performNotificationActionGesture];
+
+                UIView *localNotificationView = [self notificationUnitWithCard: cardView buttonRow: buttonRow];
+                localNotificationView.tag = notificationIndex;
 
                 [_notificationsContainerView addSubview: localNotificationView];
                 [self.notificationViews addObject: localNotificationView];

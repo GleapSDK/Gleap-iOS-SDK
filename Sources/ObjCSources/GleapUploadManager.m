@@ -38,9 +38,14 @@
  Upload image
  */
 + (void)uploadImage: (UIImage *)image andCompletion: (void (^)(bool success, NSString *fileUrl))completion {
-    NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
-    NSString *contentType = @"image/jpeg";
-    [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: contentType andCompletion: completion];
+    // Encoding a full screen JPEG takes long enough to drop frames: not on the main thread. The request
+    // reads the session, which belongs to the main thread.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: @"image/jpeg" andCompletion: completion];
+        });
+    });
 }
 
 /*
@@ -91,13 +96,20 @@
     if (![image isKindOfClass: [UIImage class]]) {
         return nil;
     }
-    // Resize screenshot
+    // Resize screenshot to half its size in points, one pixel per point.
     CGSize size = CGSizeMake(image.size.width * 0.5, image.size.height * 0.5);
-    UIGraphicsBeginImageContext(size);
-    [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-    UIImage *destImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
+    if (!isfinite(size.width) || !isfinite(size.height) || size.width <= 0 || size.height <= 0) {
+        return nil;
+    }
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1.0;
+    format.opaque = NO;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize: size format: format];
+    UIImage *destImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    }];
+
     return UIImageJPEGRepresentation(destImage, 0.9);
 }
 
