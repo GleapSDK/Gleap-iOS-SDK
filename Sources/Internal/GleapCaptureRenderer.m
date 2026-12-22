@@ -17,6 +17,8 @@ static NSUInteger const kGleapMaxViewsPerMaskWalk = 20000;
 // Points added on every side of a mask: antialiased edges, and a little play between the masks' geometry and the
 // snapshot of the screen.
 static CGFloat const kGleapMaskPadding = 3.0;
+// How far the chat button's shadow and unread badge reach beyond it, in points.
+static CGFloat const kGleapButtonShadowReach = 20.0;
 
 @implementation GleapCaptureRenderer
 
@@ -142,15 +144,15 @@ static CGFloat const kGleapMaskPadding = 3.0;
     BOOL drawn = NO;
     // The SDK's own views in the app's window (launcher, banner, modal, in-app notifications) are not part of what
     // the user shows: with one of them on screen, the window is drawn view by view without them.
-    BOOL hasGleapOverlay = NO;
+    NSMutableArray<UIView *> *overlays = [NSMutableArray array];
     for (UIView *view in window.subviews) {
         if ([self isGleapOverlayView: view] && [self isPossiblyVisible: view]) {
-            hasGleapOverlay = YES;
-            break;
+            [overlays addObject: view];
         }
     }
+    BOOL hasGleapOverlay = overlays.count > 0;
     if (isFlutter || hasGleapOverlay) {
-        drawn = [self drawSubviewsOfWindow: window inRect: rect skipInvisible: isFlutter context: context];
+        drawn = [self drawSubviewsOfWindow: window without: overlays inRect: rect skipInvisible: isFlutter context: context];
         if (!drawn && hasGleapOverlay) {
             // Nothing but the SDK's views: the window's background is all there is to show.
             return;
@@ -160,21 +162,28 @@ static CGFloat const kGleapMaskPadding = 3.0;
         drawn = [window drawViewHierarchyInRect: rect afterScreenUpdates: NO];
     }
     if (!drawn) {
-        // Last resort: the layer tree (misses Metal / video content, but better than a black window).
-        CGContextSaveGState(context);
-        CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
-        CGContextScaleCTM(context, rect.size.width / MAX(window.bounds.size.width, 1.0), rect.size.height / MAX(window.bounds.size.height, 1.0));
-        @try {
-            [window.layer renderInContext: context];
-        } @catch (NSException *exception) {}
-        CGContextRestoreGState(context);
+        [self renderLayerOfView: window inRect: rect context: context];
     }
 }
 
-// The window's background, then its subviews one by one, each at its real frame in the window, without the SDK's
-// own views. Flutter renders into its own layer and is drawn this way too: drawing its top-level views at their
+// Last resort when a view gives no snapshot: its layer tree (misses Metal / video content, but better than nothing).
++ (void)renderLayerOfView:(UIView *)view inRect:(CGRect)rect context:(CGContextRef)context {
+    CGRect bounds = view.bounds;
+    CGContextSaveGState(context);
+    CGContextTranslateCTM(context, rect.origin.x, rect.origin.y);
+    CGContextScaleCTM(context, rect.size.width / MAX(bounds.size.width, 1.0), rect.size.height / MAX(bounds.size.height, 1.0));
+    // A scroll view's content starts at its offset.
+    CGContextTranslateCTM(context, -bounds.origin.x, -bounds.origin.y);
+    @try {
+        [view.layer renderInContext: context];
+    } @catch (NSException *exception) {}
+    CGContextRestoreGState(context);
+}
+
+// The window's background, then its subviews one by one, each at its real frame in the window, without the visible
+// views in `excluded`. Flutter renders into its own layer and is drawn this way too: drawing its top-level views at their
 // bounds origin put every smaller one at the top left.
-+ (BOOL)drawSubviewsOfWindow:(UIWindow *)window inRect:(CGRect)rect skipInvisible:(BOOL)skipInvisible context:(CGContextRef)context {
++ (BOOL)drawSubviewsOfWindow:(UIWindow *)window without:(NSArray<UIView *> *)excluded inRect:(CGRect)rect skipInvisible:(BOOL)skipInvisible context:(CGContextRef)context {
     BOOL drawn = NO;
     CGFloat scaleX = rect.size.width / MAX(window.bounds.size.width, 1.0);
     CGFloat scaleY = rect.size.height / MAX(window.bounds.size.height, 1.0);
@@ -186,7 +195,7 @@ static CGFloat const kGleapMaskPadding = 3.0;
         CGContextRestoreGState(context);
     }
     for (UIView *view in window.subviews) {
-        if (view.isHidden || CGRectIsEmpty(view.bounds) || [self isGleapOverlayView: view]) {
+        if (view.isHidden || CGRectIsEmpty(view.bounds) || [excluded containsObject: view]) {
             continue;
         }
         if (skipInvisible && view.alpha < 0.01) {
@@ -198,12 +207,44 @@ static CGFloat const kGleapMaskPadding = 3.0;
                                        rect.origin.y + frame.origin.y * scaleY,
                                        frame.size.width * scaleX,
                                        frame.size.height * scaleY);
-            if (!CGRectIsEmpty(target) && [view drawViewHierarchyInRect: target afterScreenUpdates: NO]) {
-                drawn = YES;
+            if (CGRectIsEmpty(target)) {
+                continue;
             }
+            if (![view drawViewHierarchyInRect: target afterScreenUpdates: NO]) {
+                [self renderLayerOfView: view inRect: target context: context];
+            }
+            drawn = YES;
         } @catch (NSException *exception) {}
     }
     return drawn;
+}
+
+// Only the button's spot is drawn view by view: that loses what depends on the views below or on the window (a blur, a
+// rotation, a layer's z position), which the picture of the whole window has.
++ (UIImage *)screenshot:(UIImage *)screenshot withoutFeedbackButtonOfWindow:(UIWindow *)window {
+    CGRect spot = CGRectNull;
+    NSMutableArray<UIView *> *buttons = [NSMutableArray array];
+    for (UIView *view in window.subviews) {
+        if ([view isKindOfClass: [GleapFeedbackButton class]] && [self isPossiblyVisible: view]) {
+            [buttons addObject: view];
+            spot = CGRectUnion(spot, [view convertRect: view.bounds toView: window]);
+        }
+    }
+    if (CGRectIsNull(spot)) {
+        return screenshot;
+    }
+    spot = CGRectIntegral(CGRectInset(spot, -kGleapButtonShadowReach, -kGleapButtonShadowReach));
+    BOOL isFlutter = [Gleap sharedInstance].applicationType == FLUTTER;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = screenshot.scale;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize: screenshot.size format: format];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        [screenshot drawAtPoint: CGPointZero];
+        CGContextClipToRect(rendererContext.CGContext, spot);
+        CGContextClearRect(rendererContext.CGContext, spot);
+        [self drawSubviewsOfWindow: window without: buttons inRect: window.bounds skipInvisible: isFlutter context: rendererContext.CGContext];
+    }];
 }
 
 + (BOOL)isGleapOverlayView:(UIView *)view {

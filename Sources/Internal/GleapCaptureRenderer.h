@@ -39,6 +39,10 @@ GLEAP_INTERNAL
         maskedViews:(NSArray<UIView *> *)maskedViews
             context:(CGContextRef)context;
 
+/// `screenshot` (a picture of the whole `window`) with what the app shows behind the chat button in the button's
+/// place, for bug reports. Everything else stays as it is; the same image without a visible button. Main thread.
++ (UIImage *)screenshot:(UIImage *)screenshot withoutFeedbackButtonOfWindow:(UIWindow *)window;
+
 /// A screenshot of the scene with a long edge of at most `maxLongEdge` pixels (never above the screen's own
 /// resolution), opaque sRGB. Main thread; nil when nothing could be drawn.
 + (nullable UIImage *)screenshotOfScene:(UIWindowScene *)scene

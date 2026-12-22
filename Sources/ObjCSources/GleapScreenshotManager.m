@@ -6,7 +6,9 @@
 //
 
 #import "GleapScreenshotManager.h"
+#import "GleapCaptureRenderer.h"
 #import "GleapScreenCaptureHelper.h"
+#import "GleapWindowChecker.h"
 
 @implementation GleapScreenshotManager
 
@@ -50,6 +52,10 @@
     
     @try {
         UIImage *screenshot = [GleapScreenCaptureHelper captureScreen];
+        UIWindow *keyWindow = [GleapWindowChecker getKeyWindow];
+        if (screenshot != nil && keyWindow != nil) {
+            screenshot = [GleapCaptureRenderer screenshot: screenshot withoutFeedbackButtonOfWindow: keyWindow];
+        }
         
         if (screenshot != nil) {
             [GleapScreenshotManager sharedInstance].screenshot = screenshot;
