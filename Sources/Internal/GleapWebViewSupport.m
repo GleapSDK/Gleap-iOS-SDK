@@ -98,14 +98,17 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
     NSString *scheme = [protocol lowercaseString];
     NSString *pageScheme = [page.scheme lowercaseString];
     NSString *pageHost = page.host;
-    if (!([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"]) || pageScheme == nil || ![scheme isEqualToString: (NSString * _Nonnull)pageScheme]) {
+    if (!([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"])) {
         return NO;
     }
     if (pageHost == nil || pageHost.length == 0 || [host caseInsensitiveCompare: (NSString * _Nonnull)pageHost] != NSOrderedSame) {
         return NO;
     }
     NSInteger effectivePort = port > 0 ? port : ([scheme isEqualToString: @"https"] ? 443 : 80);
-    return effectivePort == [self portOfURL: page];
+    NSInteger pagePort = [self portOfURL: page];
+    // A page configured with http may have moved to https on the same host.
+    BOOL movedToHTTPS = [pageScheme isEqualToString: @"http"] && pagePort == 80 && [scheme isEqualToString: @"https"] && effectivePort == 443;
+    return movedToHTTPS || ([scheme isEqualToString: pageScheme ?: @""] && effectivePort == pagePort);
 }
 
 + (WKPermissionDecision)mediaCaptureDecisionForHost:(NSString *)host pageURL:(NSString *)pageURL {
@@ -149,18 +152,7 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
 }
 
 + (BOOL)isURL:(NSURL *)url sameOriginAsPageURL:(NSString *)pageURL {
-    NSURL *page = pageURL != nil ? [NSURL URLWithString: pageURL] : nil;
-    if (url == nil || page == nil) {
-        return NO;
-    }
-    NSString *scheme = [url.scheme lowercaseString];
-    if (!([scheme isEqualToString: @"https"] || [scheme isEqualToString: @"http"]) || ![scheme isEqualToString: [page.scheme lowercaseString]]) {
-        return NO;
-    }
-    if (url.host.length == 0 || page.host.length == 0 || [url.host caseInsensitiveCompare: page.host] != NSOrderedSame) {
-        return NO;
-    }
-    return [self portOfURL: url] == [self portOfURL: page];
+    return [self isProtocol: url.scheme host: url.host port: url.port.integerValue sameOriginAsPageURL: pageURL];
 }
 
 + (void)sendMessage:(NSDictionary *)data toFunction:(NSString *)function inWebView:(WKWebView *)webView onlyOnPage:(NSString *)pageURL {
@@ -192,11 +184,8 @@ static WKWebsiteDataStore *gleapSharedDataStore = nil;
 }
 
 + (void)presentURLInSafari:(NSURL *)url from:(UIViewController *)presenter {
-    if (url == nil) {
-        return;
-    }
+    // Pages also get here without a tap (window.open): never into another app or a deep link.
     if (![self isHTTPURL: url]) {
-        [[UIApplication sharedApplication] openURL: url options: @{} completionHandler: nil];
         return;
     }
 #if TARGET_OS_MACCATALYST

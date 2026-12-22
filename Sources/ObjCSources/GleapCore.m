@@ -36,10 +36,6 @@
 #import "GleapURLHandler.h"
 #import "GleapCaptureManager.h"
 
-@interface Gleap ()
-
-@end
-
 @implementation Gleap
 
 /*
@@ -298,6 +294,8 @@
 
 + (void)clearIdentity {
     [GleapSessionHelper.sharedInstance clearSession];
+    // The user's events would otherwise be pinged under the next session and land in its reports.
+    [[GleapEventLogHelper sharedInstance] clear];
 }
 
 + (NSDictionary *)getIdentity {

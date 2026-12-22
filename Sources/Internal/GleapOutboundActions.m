@@ -28,10 +28,8 @@
         }
         return;
     }
-    if (![data isKindOfClass: [NSDictionary class]]) {
-        return;
-    }
-    NSDictionary *dict = (NSDictionary *)data;
+    // A button without further settings sends no data; a conversation, form or survey opens anyway.
+    NSDictionary *dict = [data isKindOfClass: [NSDictionary class]] ? data : @{};
     if ([name isEqualToString: @"start-conversation"]) {
         id botId = dict[@"botId"];
         [Gleap startBot: [botId isKindOfClass: [NSString class]] ? botId : nil showBackButton: YES];

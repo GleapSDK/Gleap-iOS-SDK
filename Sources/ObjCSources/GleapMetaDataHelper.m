@@ -96,11 +96,16 @@
     #endif
     
     UIWindow *keyWindow = [GleapWindowChecker getKeyWindow];
-    CGFloat scaleFactor = keyWindow != nil ? keyWindow.traitCollection.displayScale : UITraitCollection.currentTraitCollection.displayScale;
-    if (scaleFactor <= 0.0) {
-        scaleFactor = 1.0;
+    UIScreen *screen = keyWindow.windowScene.screen;
+    if (screen == nil) {
+        // Only without a window (a silent report); the deprecated API is the right fallback there.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        screen = [UIScreen mainScreen];
+#pragma clang diagnostic pop
     }
-    CGRect screenRect = keyWindow != nil ? keyWindow.bounds : CGRectZero;
+    CGFloat scaleFactor = screen.scale;
+    CGRect screenRect = screen.bounds;
     CGFloat screenWidth = screenRect.size.width;
     CGFloat screenHeight = screenRect.size.height;
     

@@ -39,9 +39,8 @@
     if ([trimmed hasPrefix: @"#"]) {
         [scanner setScanLocation: 1]; // bypass '#' character
     }
-    if (![scanner scanHexInt: &rgbValue]) {
-        return [UIColor clearColor];
-    }
+    // Black when it is no hex color: a button or header must not disappear.
+    [scanner scanHexInt: &rgbValue];
     return [UIColor colorWithRed:((rgbValue & 0xFF0000) >> 16)/255.0 green:((rgbValue & 0xFF00) >> 8)/255.0 blue:(rgbValue & 0xFF)/255.0 alpha:1.0];
 }
 

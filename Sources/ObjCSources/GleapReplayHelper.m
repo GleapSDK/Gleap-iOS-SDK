@@ -66,7 +66,8 @@ static NSUInteger const kGleapMaxReplaySteps = 60;
     // Reactivate the replays.
     if (self.running) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
+            // Unless the config or the app turned them off in the meantime.
+            if (self.running && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
                 [self start];
             }
         });

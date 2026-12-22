@@ -803,9 +803,12 @@ GLEAP_INTERNAL
         @try {
             NSData *data = UIImagePNGRepresentation(screenshot);
             NSString *base64Data = [data base64EncodedStringWithOptions: 0];
-            if (base64Data.length > 0) {
-                [weakSelf sendMessageWithData: @{ @"name": @"screenshot-update", @"data": [NSString stringWithFormat: @"data:image/png;base64,%@", base64Data] }];
-            }
+            if (base64Data.length == 0) { return; }
+            NSString *image = [@"data:image/png;base64," stringByAppendingString: base64Data];
+            // The controller and its web view must not be released on this thread.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf sendMessageWithData: @{ @"name": @"screenshot-update", @"data": image }];
+            });
         } @catch(id exception) {}
     });
 }
