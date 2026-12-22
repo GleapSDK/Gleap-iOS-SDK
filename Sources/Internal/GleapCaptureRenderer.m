@@ -4,11 +4,8 @@
 //
 
 #import "GleapCaptureRenderer.h"
-#import "GleapBanner.h"
 #import "GleapCore.h"
 #import "GleapFeedbackButton.h"
-#import "GleapModal.h"
-#import "GleapUIOverlayViewController+Internal.h"
 #import "GleapWindowChecker.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -141,23 +138,8 @@ static CGFloat const kGleapButtonShadowReach = 20.0;
 }
 
 + (void)drawWindow:(UIWindow *)window inRect:(CGRect)rect isFlutter:(BOOL)isFlutter context:(CGContextRef)context {
-    BOOL drawn = NO;
-    // The SDK's own views in the app's window (launcher, banner, modal, in-app notifications) are not part of what
-    // the user shows: with one of them on screen, the window is drawn view by view without them.
-    NSMutableArray<UIView *> *overlays = [NSMutableArray array];
-    for (UIView *view in window.subviews) {
-        if ([self isGleapOverlayView: view] && [self isPossiblyVisible: view]) {
-            [overlays addObject: view];
-        }
-    }
-    BOOL hasGleapOverlay = overlays.count > 0;
-    if (isFlutter || hasGleapOverlay) {
-        drawn = [self drawSubviewsOfWindow: window without: overlays inRect: rect skipInvisible: isFlutter context: context];
-        if (!drawn && hasGleapOverlay) {
-            // Nothing but the SDK's views: the window's background is all there is to show.
-            return;
-        }
-    }
+    // Flutter renders into its own layer: its window is drawn view by view.
+    BOOL drawn = isFlutter && [self drawSubviewsOfWindow: window without: @[] inRect: rect context: context];
     if (!drawn) {
         drawn = [window drawViewHierarchyInRect: rect afterScreenUpdates: NO];
     }
@@ -180,10 +162,9 @@ static CGFloat const kGleapButtonShadowReach = 20.0;
     CGContextRestoreGState(context);
 }
 
-// The window's background, then its subviews one by one, each at its real frame in the window, without the visible
-// views in `excluded`. Flutter renders into its own layer and is drawn this way too: drawing its top-level views at their
-// bounds origin put every smaller one at the top left.
-+ (BOOL)drawSubviewsOfWindow:(UIWindow *)window without:(NSArray<UIView *> *)excluded inRect:(CGRect)rect skipInvisible:(BOOL)skipInvisible context:(CGContextRef)context {
+// The window's background, then its visible subviews one by one, each at its real frame in the window, without the
+// views in `excluded`.
++ (BOOL)drawSubviewsOfWindow:(UIWindow *)window without:(NSArray<UIView *> *)excluded inRect:(CGRect)rect context:(CGContextRef)context {
     BOOL drawn = NO;
     CGFloat scaleX = rect.size.width / MAX(window.bounds.size.width, 1.0);
     CGFloat scaleY = rect.size.height / MAX(window.bounds.size.height, 1.0);
@@ -195,10 +176,7 @@ static CGFloat const kGleapButtonShadowReach = 20.0;
         CGContextRestoreGState(context);
     }
     for (UIView *view in window.subviews) {
-        if (view.isHidden || CGRectIsEmpty(view.bounds) || [excluded containsObject: view]) {
-            continue;
-        }
-        if (skipInvisible && view.alpha < 0.01) {
+        if (view.isHidden || view.alpha < 0.01 || CGRectIsEmpty(view.bounds) || [excluded containsObject: view]) {
             continue;
         }
         @try {
@@ -234,7 +212,6 @@ static CGFloat const kGleapButtonShadowReach = 20.0;
         return screenshot;
     }
     spot = CGRectIntegral(CGRectInset(spot, -kGleapButtonShadowReach, -kGleapButtonShadowReach));
-    BOOL isFlutter = [Gleap sharedInstance].applicationType == FLUTTER;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
     format.scale = screenshot.scale;
     format.opaque = NO;
@@ -243,15 +220,8 @@ static CGFloat const kGleapButtonShadowReach = 20.0;
         [screenshot drawAtPoint: CGPointZero];
         CGContextClipToRect(rendererContext.CGContext, spot);
         CGContextClearRect(rendererContext.CGContext, spot);
-        [self drawSubviewsOfWindow: window without: buttons inRect: window.bounds skipInvisible: isFlutter context: rendererContext.CGContext];
+        [self drawSubviewsOfWindow: window without: buttons inRect: window.bounds context: rendererContext.CGContext];
     }];
-}
-
-+ (BOOL)isGleapOverlayView:(UIView *)view {
-    return [view isKindOfClass: [GleapFeedbackButton class]]
-        || [view isKindOfClass: [GleapBanner class]]
-        || [view isKindOfClass: [GleapModal class]]
-        || [view isKindOfClass: [GleapNotificationsContainerView class]];
 }
 
 #pragma mark - Masks

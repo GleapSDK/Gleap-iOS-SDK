@@ -251,14 +251,14 @@
 }
 
 - (void)hideModal {
+    // Let go of right away, so nothing brings it back while it fades out (unless a newer modal took its place already).
+    if (self.uiOverlayViewController.modal == self) {
+        self.uiOverlayViewController.modal = nil;
+    }
     [UIView animateWithDuration:0.3 animations:^{
         self.alpha = 0.0;
     } completion:^(BOOL finished) {
         [self removeFromSuperview];
-        // Unless a newer modal has taken this one's place already.
-        if (self.uiOverlayViewController.modal == self) {
-            self.uiOverlayViewController.modal = nil;
-        }
     }];
 }
 

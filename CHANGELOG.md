@@ -31,6 +31,10 @@ Fixed: the screenshot in a bug form shows the app without the chat button. Sessi
 
 Fixed: VoiceOver finds the chat button: it is a button with a name (the project's button text, otherwise "Open support chat") and reads the unread count.
 
+Fixed: a banner that finished loading while the widget was open appeared over the app during a requested screenshot or recording, and the picture showed a black box in place of the chat button. Nothing of Gleap shows while its widget is open now.
+
+Fixed: a banner no longer appears before its content has loaded, a modal no longer comes back while it closes, and the classic button stays hidden while message cards are shown.
+
 ## 19.12.0
 All Gleap SDKs now share one version number; this release follows 19.5.1. It is not on CocoaPods trunk, which is read-only since December 2, 2026: use Swift Package Manager, or `pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'` in your Podfile.
 

@@ -6,10 +6,11 @@
 //
 
 #import "GleapBanner.h"
+#import "GleapBanner+Internal.h"
 #import "GleapConfigHelper.h"
 #import "GleapUIOverlayHelper.h"
 #import "GleapUIHelper.h"
-#import "GleapUIOverlayViewController.h"
+#import "GleapUIOverlayViewController+Internal.h"
 #import "Gleap.h"
 #import "GleapWebViewSupport.h"
 #import "GleapOutboundActions.h"
@@ -17,11 +18,6 @@
 
 // Last height the app was told about, so it only hears changes.
 static CGFloat lastReportedBannerHeight = 0;
-
-@interface GleapBanner ()
-// The banner page has its data and the banner is shown (until it closes).
-@property (nonatomic, assign) BOOL shown;
-@end
 
 @implementation GleapBanner
 
@@ -150,7 +146,7 @@ static CGFloat lastReportedBannerHeight = 0;
                 [self reportHeight];
             }
             [UIView animateWithDuration:0.3f animations:^{
-                self.alpha = 1.0;
+                [self.uiOverlayViewController updateOverlayAlphas];
             } completion:^(BOOL finished) {}];
         }
         
