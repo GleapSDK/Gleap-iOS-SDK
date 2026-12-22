@@ -11,7 +11,7 @@
 //    Xcode console and other readers keep working.
 //  - the unified log (os_log / Logger, e.g. React Native's JavaScript console), read from
 //    OSLogStore when a report is built. Its NSLog entries only hold "<private>", so they
-//    are skipped; stderr already has them in clear text.
+//    are skipped; stderr already has them in clear text. Lines of iOS itself are skipped too.
 //  - Gleap.log(...) calls.
 //
 
@@ -23,6 +23,7 @@
 #import <os/lock.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <mach-o/dyld.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/sysctl.h>
@@ -79,6 +80,24 @@ static BOOL GleapDebuggerAttached(void) {
         return NO;
     }
     return (info.kp_proc.p_flag & P_TRACED) != 0;
+}
+
+// The loaded libraries that belong to iOS, by the name a unified log entry gives as its sender. WebKit, CFNetwork
+// and others log a lot without a subsystem, so the subsystem alone does not tell their lines from the app's.
+static NSSet<NSString *> *GleapSystemImageNames(void) {
+    NSMutableSet<NSString *> *names = [NSMutableSet set];
+    uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0; index < count; index++) {
+        const char *path = _dyld_get_image_name(index);
+        if (path == NULL || (strstr(path, "/System/Library/") == NULL && strstr(path, "/usr/lib/") == NULL)) {
+            continue;
+        }
+        NSString *name = [[NSString stringWithUTF8String: path] lastPathComponent];
+        if (name != nil) {
+            [names addObject: name];
+        }
+    }
+    return names;
 }
 
 @implementation GleapConsoleLogHelper
@@ -314,6 +333,7 @@ static BOOL GleapDebuggerAttached(void) {
         }
 
         BOOL skipNSLog = self.streamCaptureActive;
+        NSSet<NSString *> *systemImageNames = GleapSystemImageNames();
         // The first entry comes after the log snapshot is taken (about 0.7 s, whatever the window); the
         // limit is for walking a busy log, so it starts there.
         NSDate *startTime = nil;
@@ -332,7 +352,11 @@ static BOOL GleapDebuggerAttached(void) {
             if (message.length == 0 || [message isEqualToString: @"<private>"]) {
                 continue;
             }
-            if (skipNSLog && [logEntry.sender isEqualToString: @"Foundation"] && [logEntry.formatString isEqualToString: @"%s"]) {
+            BOOL isNSLog = [logEntry.sender isEqualToString: @"Foundation"] && [logEntry.formatString isEqualToString: @"%s"];
+            if (isNSLog && skipNSLog) {
+                continue;
+            }
+            if (!isNSLog && logEntry.subsystem.length == 0 && [systemImageNames containsObject: logEntry.sender ?: @""]) {
                 continue;
             }
             NSString *priority = (logEntry.level == OSLogEntryLogLevelError || logEntry.level == OSLogEntryLogLevelFault) ? @"ERROR" : @"INFO";

@@ -11,7 +11,7 @@ Changed: a blacklisted URL is matched without regard to case and is not recorded
 
 Changed: the privacy manifest declares the free disk space reason (`7D9E.1`) and the device ID; the free disk space is read only for reports the user sends.
 
-Fixed: `os_log` and `Logger` messages reach reports and tickets sent from the Messenger again; time limits stopped reading the unified log before its first entry.
+Fixed: `os_log` and `Logger` messages, and `print` in Flutter apps, reach reports and tickets sent from the Messenger again; time limits stopped reading the unified log before its first entry. Lines that iOS itself logs are left out.
 
 Fixed: crashes on unexpected data from the Messenger, a banner, a push notification or an in-app notification.
 
