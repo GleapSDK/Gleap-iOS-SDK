@@ -1,3 +1,8 @@
+## Unreleased
+Changed: console logs in reports also mask a value named only `token`, such as `token=abc123` or `{"token":"abc123"}`. Lines such as `Unexpected token: }`, `token: 5` and `Failed to get token: IOException` stay readable.
+
+Fixed: a password, token or other secret printed from a Swift optional, such as `password: Optional("...")`, is masked. Before, its value stayed readable.
+
 ## 19.13.0
 Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
 

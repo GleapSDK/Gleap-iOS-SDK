@@ -3,7 +3,8 @@
 //  Gleap
 //
 //  A port of the console scrubber every Gleap SDK shares: the same expressions, applied in the same
-//  order, so a log line reads the same in every dashboard. No lookbehind, linear time.
+//  order, so a log line reads the same in every dashboard. No lookbehind, linear time. Swift prints an
+//  optional as Optional("..."): the wrapper stays, the value in its quotes is masked.
 //
 
 #import "GleapConsoleLogScrubber.h"
@@ -48,7 +49,8 @@ GLEAP_INTERNAL
                         options:NSRegularExpressionCaseInsensitive
                        template:@"$1[REDACTED]"],
             [GleapConsoleScrubRule
-                ruleWithPattern:@"(authorization|cookie)(\\\\?[\"']?\\s*[:=]\\s*)(?!\\\\?[\"']?(?:undefined|null|true|"
+                ruleWithPattern:@"(authorization|cookie)(\\\\?[\"']?\\s*[:=]\\s*(?:Optional\\((?=\\\\?[\"']))?)"
+                                @"(?!\\\\?[\"']?(?:undefined|null|true|"
                                 @"false|nil|none|nan)\\b)(\"(?:\\\\.|[^\"\\\\\\r\\n])*\"?|'(?:\\\\.|[^'\\\\\\r\\n])*'?|"
                                 @"\\\\\"[^\"\\\\\\r\\n]*(?:\\\\\")?|\\[[^\\]\\r\\n]*\\]?|[^\\r\\n\"'}\\]\\[\\\\]+)"
                         options:NSRegularExpressionCaseInsensitive
@@ -57,9 +59,23 @@ GLEAP_INTERNAL
                 ruleWithPattern:
                     @"(api[_-]?key|api[_-]?token|access[_-]?token|id[_-]?token|refresh[_-]?token|auth[_-]?token|"
                     @"session[_-]?token|csrf[_-]?token|xsrf[_-]?token|security[_-]?token|client[_-]?secret|private[_-]?"
-                    @"key|gleap-hash|gleap-grant|x-file-session|passwd|password|secret)(\\\\?[\"']?\\s*[:=]\\s*)(?!"
+                    @"key|gleap-hash|gleap-grant|x-file-session|passwd|password|secret)"
+                    @"(\\\\?[\"']?\\s*[:=]\\s*(?:Optional\\((?=\\\\?[\"']))?)(?!"
                     @"\\\\?[\"']?(?:undefined|null|true|false|nil|none|nan)\\b)(\"(?:\\\\.|[^\"\\\\\\r\\n])*\"?|'(?:"
                     @"\\\\.|[^'\\\\\\r\\n])*'?|\\\\\"[^\"\\\\\\r\\n]*(?:\\\\\")?|[^\\s\"'&,;}\\])\\[{\\\\]+)"
+                        options:NSRegularExpressionCaseInsensitive
+                       template:nil],
+            // "token" alone also names parser tokens and counts, and "Failed to get token: IOException"
+            // is no credential: its value is masked from 6 characters with a digit, in quotes also from
+            // 16 characters without one. An address stays readable.
+            [GleapConsoleScrubRule
+                ruleWithPattern:
+                    @"((?:^|[^A-Za-z0-9_-])token)(\\\\?[\"']?\\s*[:=]\\s*(?:Optional\\((?=\\\\?[\"']))?)"
+                    @"(?!\\\\?[\"']?(?:undefined|null|true|"
+                    @"false|nil|none|nan)\\b)(?!\\\\?[\"']?https?://)(?=\\\\?[\"'][A-Za-z0-9._~+/=:|%-]{16}|"
+                    @"\\\\?[\"']?(?=[A-Za-z0-9._~+/=:|%-]{6})[A-Za-z0-9._~+/=:|%-]{0,63}[0-9])(\"(?:\\\\.|[^\"\\\\"
+                    @"\\r\\n])*\"?|'(?:\\\\.|[^'\\\\\\r\\n])*'?|\\\\\"[^\"\\\\\\r\\n]*(?:\\\\\")?|[^\\s\"'&,;}"
+                    @"\\])\\[{\\\\]+)"
                         options:NSRegularExpressionCaseInsensitive
                        template:nil],
             [GleapConsoleScrubRule
