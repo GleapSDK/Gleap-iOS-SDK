@@ -152,13 +152,16 @@ static BOOL GleapDebuggerAttached(void) {
 }
 
 + (NSDictionary *)entryWithMessage:(NSString *)message priority:(NSString *)priority date:(NSDate *)date {
-    message = [GleapConsoleLogScrubber scrubLine: message];
     NSUInteger maxLength = [priority isEqualToString: @"ERROR"] ? kGleapMaxErrorLogLength : kGleapMaxLogLength;
+    NSString *marker = @"";
     if (message.length > maxLength) {
         // Cut before the character that crosses the limit, never inside an emoji or surrogate pair.
         NSUInteger cut = [message rangeOfComposedCharacterSequenceAtIndex: maxLength].location;
-        message = [[message substringToIndex: cut] stringByAppendingString: @"… [truncated]"];
+        message = [message substringToIndex: cut];
+        marker = @"… [truncated]";
     }
+    // Every console entry passes here once: scrub what is kept, after the cut.
+    message = [[GleapConsoleLogScrubber scrubLogText: message] stringByAppendingString: marker];
     return @{
         @"date": [GleapUIHelper getJSStringForNSDate: date],
         @"log": message ?: @"",

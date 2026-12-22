@@ -8,12 +8,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// Masks credentials in console log text: private keys, URL user info and secret query
+/// parameters, Authorization and Cookie values, secret key/value pairs, JWTs and Bearer/Basic tokens.
 GLEAP_INTERNAL
 @interface GleapConsoleLogScrubber : NSObject
 
-/// Redacts common credential patterns (Bearer/Basic tokens, JWTs, Authorization/Cookie headers,
-/// and api_key/password/secret/token assignments) from a console or OSLog line.
-+ (NSString *)scrubLine:(nullable NSString *)line;
+/// The text with every credential it recognizes replaced by `[REDACTED]`; nil gives an empty string.
++ (NSString *)scrubLogText:(nullable NSString *)text;
 
 @end
 
