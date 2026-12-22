@@ -178,4 +178,24 @@ final class GleapNetworkLogSanitizerTests: XCTestCase {
         let text = (result[0]["response"] as! [String: Any])["responseText"] as? String
         XCTAssertEqual(text, "[body redacted]")
     }
+
+    /// The URL cases every Gleap SDK shares: user info and credential parameters are masked, nothing else changes.
+    func testEveryURLContractCaseGivesExactlyTheExpectedURL() {
+        let cases: [(String, String)] = [
+            ("https://user:pass@a.com/x", "https://***@a.com/x"),
+            ("https://a.com/x?token=abc&tab=1", "https://a.com/x?token=[REDACTED]&tab=1"),
+            ("https://a.com/x?TOKEN=abc&tab=1", "https://a.com/x?TOKEN=[REDACTED]&tab=1"),
+            ("https://a.com/x?user%5Bpassword%5D=abc&user[name]=x", "https://a.com/x?user%5Bpassword%5D=[REDACTED]&user[name]=x"),
+            ("https://a.com/cb#access_token=abc&state=1", "https://a.com/cb#access_token=[REDACTED]&state=1"),
+            ("https://a.com/#/route?token=abc&x=1", "https://a.com/#/route?token=[REDACTED]&x=1"),
+            ("/api/me?api_key=abc", "/api/me?api_key=[REDACTED]"),
+            ("https://a.com/p@2x.png?q=x#section", "https://a.com/p@2x.png?q=x#section"),
+            ("https://a.com/x?token=", "https://a.com/x?token="),
+            ("https://a.com/x?mytoken=abc", "https://a.com/x?mytoken=abc"),
+        ]
+        for (input, expected) in cases {
+            let result = sanitize([entry(url: input)])
+            XCTAssertEqual(result.first?["url"] as? String, expected, "input: \(input)")
+        }
+    }
 }

@@ -45,26 +45,17 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
     return maskedHeaders;
 }
 
-+ (NSSet<NSString *> *)defaultSensitiveURLKeys {
-    static NSSet *urlKeys = nil;
+// Credentials in a URL's query or fragment, also as the last part of a bracketed name
+// (user[password], user%5Bpassword%5D). Their values are masked; an empty value stays empty.
++ (NSRegularExpression *)sensitiveURLParameterExpression {
+    static NSRegularExpression *expression = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        urlKeys = [NSSet setWithArray: @[
-            @"token",
-            @"access_token",
-            @"id_token",
-            @"refresh_token",
-            @"api_key",
-            @"apikey",
-            @"password",
-            @"secret",
-            @"jwt",
-            @"x-amz-security-token",
-            @"x-amz-signature",
-            @"sig"
-        ]];
+        NSString *names = @"token|access_token|id_token|refresh_token|api_key|apikey|password|secret|jwt|x-amz-security-token|x-amz-signature|sig";
+        NSString *pattern = [NSString stringWithFormat: @"([?&#](?:[^=&#?\\[]*(?:\\[|%%5B))?(?:%@)(?:\\]|%%5D)?=)[^&#]+", names];
+        expression = [NSRegularExpression regularExpressionWithPattern: pattern options: NSRegularExpressionCaseInsensitive error: nil];
     });
-    return urlKeys;
+    return expression;
 }
 
 + (NSCache<NSString *, NSRegularExpression *> *)regexCache {
@@ -139,8 +130,7 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
                 continue;
             }
             if (url != nil) {
-                NSSet<NSString *> *urlKeys = [[self defaultSensitiveURLKeys] setByAddingObjectsFromSet: keys];
-                log[@"url"] = [self sanitizeURL: url keys: urlKeys];
+                log[@"url"] = [self sanitizeURL: url keys: keys];
             }
 
             if ([log[@"request"] isKindOfClass: [NSDictionary class]]) {
@@ -438,7 +428,11 @@ static NSInteger const kGleapMaxRedactionDepth = 64;
 
 + (NSString *)sanitizeURL:(NSString *)url keys:(NSSet<NSString *> *)keys {
     NSString *sanitized = [self stripUserInfoFromURL: url];
-    return [self redactQueryOfURL: sanitized keys: keys];
+    NSRegularExpression *expression = [self sensitiveURLParameterExpression];
+    if (expression != nil) {
+        sanitized = [expression stringByReplacingMatchesInString: sanitized options: 0 range: NSMakeRange(0, sanitized.length) withTemplate: @"$1[REDACTED]"];
+    }
+    return keys.count > 0 ? [self redactQueryOfURL: sanitized keys: keys] : sanitized;
 }
 
 + (NSString *)redactQueryOfURL:(NSString *)url keys:(NSSet<NSString *> *)keys {

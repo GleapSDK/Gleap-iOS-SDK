@@ -26,7 +26,6 @@
 #import "GleapNetworkLogSanitizer.h"
 
 static int const kGleapDefaultMaxRequests = 30;
-static int const kGleapMaxAllowedRequests = 200;
 
 static char GleapNetworkRecordKey;
 static char GleapUploadPayloadKey;
@@ -196,7 +195,7 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
 
 - (void)setMaxRequests:(int)maxRequests {
     os_unfair_lock_lock(&gleapRecordsLock);
-    self.maxRequestsInQueue = MIN(kGleapMaxAllowedRequests, MAX(1, maxRequests));
+    self.maxRequestsInQueue = MAX(1, maxRequests);
     [self trimRecords];
     os_unfair_lock_unlock(&gleapRecordsLock);
 }
@@ -265,7 +264,24 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
         }
         blacklist = [self combinedBlacklist];
     } @catch (NSException *exception) {}
-    return [GleapNetworkLogSanitizer sanitizeNetworkLogs: networkLogs propsToIgnore: propsToIgnore blacklist: blacklist];
+    return [GleapNetworkLogSanitizer sanitizeNetworkLogs: [self logsWithoutInternalHosts: networkLogs] propsToIgnore: propsToIgnore blacklist: blacklist];
+}
+
+// A Gleap URL set after recording started is only known now: drop its requests before they are sent.
+- (NSArray *)logsWithoutInternalHosts:(NSArray *)networkLogs {
+    if (![networkLogs isKindOfClass: [NSArray class]]) {
+        return networkLogs;
+    }
+    NSArray<NSString *> *hosts = [self currentInternalHosts];
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity: networkLogs.count];
+    for (id log in networkLogs) {
+        id url = [log isKindOfClass: [NSDictionary class]] ? log[@"url"] : nil;
+        NSString *host = [url isKindOfClass: [NSString class]] ? [[NSURL URLWithString: url].host lowercaseString] : nil;
+        if (host == nil || ![hosts containsObject: host]) {
+            [kept addObject: log];
+        }
+    }
+    return kept;
 }
 
 + (NSArray *)mergeNetworkLogs:(NSArray *)networkLogs withExternalNetworkLogs:(NSArray *)externalNetworkLogs {
@@ -357,7 +373,10 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
             return YES;
         }
     }
-    return [[self currentInternalHosts] containsObject: host];
+    os_unfair_lock_lock(&gleapRecordsLock);
+    BOOL isInternal = [self.internalHosts containsObject: host];
+    os_unfair_lock_unlock(&gleapRecordsLock);
+    return isInternal;
 }
 
 // Callers hold gleapRecordsLock.
@@ -526,7 +545,8 @@ static void GleapObserveSessionDelegate(NSURLSession *session);
     }
 
     log[@"duration"] = @((NSInteger)llround([record.endDate timeIntervalSinceDate: record.startDate] * 1000.0));
-    log[@"success"] = @(record.errorText == nil && record.status < 400);
+    // As on Android and in the JavaScript SDK: a response arrived (any status). The dashboard reads the status itself.
+    log[@"success"] = @(record.errorText == nil);
 
     NSMutableDictionary *response = [NSMutableDictionary dictionary];
     if (record.status > 0) {
