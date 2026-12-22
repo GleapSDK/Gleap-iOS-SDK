@@ -1,13 +1,29 @@
 ## Unreleased
-Added: Mac Catalyst support (`.macCatalyst(.v15)` in `Package.swift`), opening external links with `openURL:`, scaling 4K/5K screenshots smoothly within the memory budget, and guarding iOS-only shake/screenshot triggers.
+Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
 
-Added: lightweight system telemetry in environment metadata (`totalRAM`, `appRAMUsage`, `availableRAM`, `cpuCores`, `cpuUsage`, `thermalState`, `networkStatus`, `networkExpensive`, `networkConstrained`, `orientation`, `colorScheme`, `timezone`, `applicationState`), all respecting `envDataPropsToIgnore`.
+Added: reports carry more device context: memory, CPU cores and load, thermal state, network type, orientation, light or dark mode, time zone and app state. Each field can be left out with `envDataPropsToIgnore`.
 
-Security & Privacy: hardened network log sanitization (16 default masked credential headers, URL userinfo stripping, default sensitive query and fragment parameter redaction, case-insensitive URL blacklist matching, fail-closed handling for unparsable/truncated nested JSON, dynamic internal host tracking, and HTTP status `< 400` check for `success`); added credential scrubbing to console logs (Bearer/Basic tokens, JWTs, auth/cookie headers, and secret key/value pairs); enforced full origin checks (`protocol`, `host`, `port`) and main-frame navigation locks for banner and modal web views; declared `NSPrivacyAccessedAPICategoryDiskSpace` (`7D9E.1`) and `NSPrivacyCollectedDataTypeDeviceID` in `PrivacyInfo.xcprivacy`, gated disk-space reads to interactive reports, and removed `attributesOfItemAtPath:` file-timestamp reads from the frame recorder.
+Changed: console logs in reports mask passwords, tokens, API keys, authorization headers, JWTs and private keys as `[REDACTED]`, with the same rules as every other Gleap SDK.
 
-Fixed: resizability across foldable iPhone Duo, iPad multitasking/Stage Manager, and Mac Catalyst — replaced `UIScreen.mainScreen` usages with window/scene/traitCollection equivalents, updated `GleapModal`, `GleapFeedbackButton`, `GleapCaptureOverlay`, and `GleapWidgetManager` to adapt via `safeAreaLayoutGuide` and `horizontalSizeClass` without mutating constraints in `layoutSubviews`, and restored minimized widgets to their originating scene.
+Changed: network logs mask 16 credential headers (such as `Authorization` and `Cookie`) and credential URL parameters (such as `token`, `password` and `api_key`, also in the fragment), and drop `user:password@` from URLs. A cut JSON body that held an ignored field is sent as `[body redacted]`.
 
-Fixed: crash and thread-safety guards across shake/touch recognizers, console log pipe capture (`F_SETNOSIGPIPE`, cancel handler, synchronized visibility/disabled flags), HTTP traffic recorder locks and max-request cap, immutable log/replay snapshots, script message type validation, URL scheme handling, hex color/custom-data/attachment nil guards, background timer pausing, off-main-thread upload/screenshot encoding, and iOS 17 credit-card text masking.
+Changed: a blacklisted URL is matched without regard to case and is not recorded at all.
+
+Changed: the privacy manifest declares the free disk space reason (`7D9E.1`) and the device ID; the free disk space is read only for reports the user sends.
+
+Fixed: `os_log` and `Logger` messages reach reports again; a time limit stopped reading the unified log before its first entry.
+
+Fixed: crashes on unexpected data from the Messenger, a banner, a push notification or an in-app notification.
+
+Fixed: events logged before `clearIdentity` are no longer sent with the next user's session.
+
+Fixed: session replays restart after Control Center, an alert or Face ID, not only after the app was in the background.
+
+Fixed: a survey that never appeared no longer closes the next widget when its load time runs out.
+
+Fixed: banner and modal pages talk to the app only from their own origin, and a link to another site opens outside the page.
+
+Fixed: screenshots of very large screens are scaled down instead of failing, and text fields with the iOS 17 credit card content types are masked.
 
 Fixed: a replay frame of zero size no longer crashes (it is skipped); the replay frame and the fallback screen capture use `UIGraphicsImageRenderer` instead of the deprecated `UIGraphicsBeginImageContext` calls, with the same size, scale and transparency as before.
 
