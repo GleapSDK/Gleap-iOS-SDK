@@ -1,6 +1,7 @@
 #import "GleapScreenCaptureHelper.h"
 #import "GleapWindowChecker.h"
 #import "GleapCore.h"
+#import "GleapCaptureRenderer.h"
 #include <math.h>
 
 static double const kGleapMaxScreenshotBytes = 100.0 * 1024.0 * 1024.0;
@@ -126,18 +127,20 @@ static double const kGleapMaxScreenshotBytes = 100.0 * 1024.0 * 1024.0;
         UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screenSize format:format];
         
         UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
-            @try {
-                if (Gleap.sharedInstance.applicationType == FLUTTER) {
-                    [self drawFlutterViewsInWindow:keyWindow withContext:rendererContext];
-                } else {
-                    [self drawStandardViewInWindow:keyWindow withContext:rendererContext];
+            [GleapCaptureRenderer drawMaskedWindow:keyWindow context:rendererContext.CGContext with:^{
+                @try {
+                    if (Gleap.sharedInstance.applicationType == FLUTTER) {
+                        [self drawFlutterViewsInWindow:keyWindow withContext:rendererContext];
+                    } else {
+                        [self drawStandardViewInWindow:keyWindow withContext:rendererContext];
+                    }
+                } @catch (NSException *innerException) {
+                    NSLog(@"Gleap: Exception during view drawing: %@", innerException.reason);
+                    // Fill with a solid color as fallback
+                    [[UIColor lightGrayColor] setFill];
+                    UIRectFill(CGRectMake(0, 0, screenSize.width, screenSize.height));
                 }
-            } @catch (NSException *innerException) {
-                NSLog(@"Gleap: Exception during view drawing: %@", innerException.reason);
-                // Fill with a solid color as fallback
-                [[UIColor lightGrayColor] setFill];
-                UIRectFill(CGRectMake(0, 0, screenSize.width, screenSize.height));
-            }
+            }];
         }];
         
         return img;
@@ -162,14 +165,16 @@ static double const kGleapMaxScreenshotBytes = 100.0 * 1024.0 * 1024.0;
 
         UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull rendererContext) {
             CGContextRef context = rendererContext.CGContext;
-            @try {
-                [keyWindow.layer renderInContext:context];
-            } @catch (NSException *exception) {
-                NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
-                // Fill with placeholder
-                CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
-                CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
-            }
+            [GleapCaptureRenderer drawMaskedWindow:keyWindow context:context with:^{
+                @try {
+                    [keyWindow.layer renderInContext:context];
+                } @catch (NSException *exception) {
+                    NSLog(@"Gleap: Exception in alternative capture: %@", exception.reason);
+                    // Fill with placeholder
+                    CGContextSetFillColorWithColor(context, [UIColor lightGrayColor].CGColor);
+                    CGContextFillRect(context, CGRectMake(0, 0, screenSize.width, screenSize.height));
+                }
+            }];
         }];
 
         return image;

@@ -59,6 +59,36 @@ final class GleapFeedbackButtonTests: XCTestCase {
         XCTAssertFalse(button.isHidden, "the user still sees the button")
     }
 
+    /// The spot of the button is drawn again from the views below it: what is masked there stays black.
+    func testAMaskedViewBehindTheChatButtonStaysMasked() throws {
+        let renderer: AnyClass = try XCTUnwrap(NSClassFromString("GleapCaptureRenderer"))
+        let selector = NSSelectorFromString("screenshot:withoutFeedbackButtonOfWindow:")
+        let method = try XCTUnwrap(class_getClassMethod(renderer, selector), "\(selector) is missing")
+        let removeButton = unsafeBitCast(method_getImplementation(method), to: RemoveButton.self)
+
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            .map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
+        window.backgroundColor = .blue
+        window.isHidden = false
+        let secret = UIView(frame: CGRect(x: 40, y: 200, width: 30, height: 56))
+        secret.backgroundColor = .green
+        let button = GleapFeedbackButton(frame: CGRect(x: 40, y: 200, width: 56, height: 56))
+        button.isHidden = false
+        window.addSubview(secret)
+        window.addSubview(button)
+        Gleap.maskView(secret)
+        defer {
+            Gleap.unmaskView(secret)
+            button.removeFromSuperview()
+            window.isHidden = true
+        }
+
+        let picture = UIGraphicsImageRenderer(size: window.bounds.size).image { window.layer.render(in: $0.cgContext) }
+        let screenshot = removeButton(renderer, selector, picture, window)
+        XCTAssertEqual(color(in: screenshot, at: secret.center), [0, 0, 0], "the masked view behind the button")
+        XCTAssertEqual(color(in: screenshot, at: CGPoint(x: 85, y: 228)), [0, 0, 255], "the app's screen next to it")
+    }
+
     func testAScreenReaderFindsTheChatButtonByName() {
         // (the project's button text, what the button is called)
         let cases: [(text: Any?, name: String)] = [
