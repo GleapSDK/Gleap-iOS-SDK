@@ -1,4 +1,3 @@
-import WebKit
 import XCTest
 @testable import Gleap
 
@@ -87,22 +86,38 @@ final class GleapOverlayVisibilityTests: XCTestCase {
         }
     }
 
+    // Without its web view: starting WebKit takes up to a minute on a fresh simulator and slows down the tests after it.
     private func addBanner() -> GleapBanner {
         let banner = GleapBanner(frame: CGRect(x: 0, y: 0, width: 300, height: 70))
         banner.uiOverlayViewController = overlay
+        banner.setValue(["format": "floating"], forKey: "bannerData")
         overlay.banner = banner
         screen.addSubview(banner)
-        banner.setup(withData: ["format": "floating"])
         return banner
     }
 
-    // The banner's page answers that it has its data, as the real one does once it is drawn.
+    // The banner's page says that it has its data, as the real one does once it is drawn.
     private func finishLoading(_ banner: GleapBanner) throws {
-        banner.webView.loadHTMLString(
-            "<script>window.webkit.messageHandlers.gleapBannerCallback.postMessage({name: 'banner-data-set'})</script>",
-            baseURL: URL(string: Gleap.sharedInstance().bannerUrl)
-        )
-        let shown = expectation(for: NSPredicate(format: "shown == YES"), evaluatedWith: banner)
-        wait(for: [shown], timeout: 20)
+        let receive = NSSelectorFromString("userContentController:didReceiveScriptMessage:")
+        XCTAssertTrue(banner.responds(to: receive))
+        banner.perform(receive, with: nil, with: BannerPageMessage())
+    }
+}
+
+/// What WebKit hands over for a message of the banner's page; WebKit's own classes cannot be created.
+private final class BannerPageMessage: NSObject {
+    @objc let name = "gleapBannerCallback"
+    @objc let body: Any = ["name": "banner-data-set"]
+    @objc let frameInfo: NSObject = Frame()
+
+    private final class Frame: NSObject {
+        @objc let isMainFrame = true
+        @objc let securityOrigin: NSObject = Origin()
+    }
+
+    private final class Origin: NSObject {
+        @objc(protocol) let scheme = "https"
+        @objc let host = "banner.invalid"
+        @objc let port = 0
     }
 }
