@@ -1,7 +1,11 @@
-## Unreleased
+## 20.0.0
+All Gleap SDKs move to 20.0.0 together. There are no breaking changes: updating from 19.x needs no code changes.
+
 Changed: console logs in reports also mask a value named only `token`, such as `token=abc123` or `{"token":"abc123"}`. Lines such as `Unexpected token: }`, `token: 5` and `Failed to get token: IOException` stay readable.
 
 Fixed: a password, token or other secret printed from a Swift optional, such as `password: Optional("...")`, is masked. Before, its value stayed readable.
+
+Fixed: the chat button and the notifications show at the bottom right when the project has no button position saved, as on the web. Before, the button stuck to the left edge.
 
 ## 19.13.0
 Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.

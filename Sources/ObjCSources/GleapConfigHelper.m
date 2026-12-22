@@ -17,6 +17,17 @@
 #import "GleapThemeHelper.h"
 #import "GleapAPIClient.h"
 
+// A project that never chose a button position has none in its config. The button and the notifications then go to the
+// bottom right, as on the web.
+static NSDictionary *GleapConfigWithButtonPosition(NSDictionary *config) {
+    if (![config isKindOfClass: [NSDictionary class]] || [config[@"feedbackButtonPosition"] isKindOfClass: [NSString class]]) {
+        return config;
+    }
+    NSMutableDictionary *positioned = [config mutableCopy];
+    positioned[@"feedbackButtonPosition"] = @"BOTTOM_RIGHT";
+    return positioned;
+}
+
 @interface GleapConfigHelper ()
 // Set by run (once per initialize) and cleared when the app has been told: configLoaded: and
 // initialized are delivered once per initialize, by the first config load that succeeds, also
@@ -87,7 +98,7 @@
 }
 
 - (void)configureGleapWithConfig: (NSDictionary *)data {
-    NSDictionary *config = [data objectForKey: @"flowConfig"];
+    NSDictionary *config = GleapConfigWithButtonPosition([data objectForKey: @"flowConfig"]);
     NSDictionary *projectActions = [data objectForKey: @"projectActions"];
     
     if (config == nil || projectActions == nil) {
