@@ -1,4 +1,4 @@
-## Unreleased
+## 19.13.0
 Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
 
 Added: reports carry more device context: memory, CPU cores and load, thermal state, network type, orientation, light or dark mode, time zone and app state. Each field can be left out with `envDataPropsToIgnore`.

@@ -30,7 +30,7 @@ The SDK swizzles `viewDidAppear:` and `viewDidDisappear:` (`UIViewController+Gle
 
 ## Privacy
 
-- `Sources/PrivacyInfo.xcprivacy` ships to every app, and App Store Connect refuses an app whose SDKs use an API from Apple's [required-reason list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) without declaring it. Declared today: user defaults (`CA92.1`) and system boot time (`35F9.1`). A new use of user defaults, boot time (`systemUptime`, `mach_absolute_time`), disk space, file timestamps or active keyboards, or new data the SDK collects: stop and ask, the manifest changes with it.
+- `Sources/PrivacyInfo.xcprivacy` ships to every app, and App Store Connect refuses an app whose SDKs use an API from Apple's [required-reason list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) without declaring it. Declared today: user defaults (`CA92.1`), system boot time (`35F9.1`) and disk space (`7D9E.1`). A new use of user defaults, boot time (`systemUptime`, `mach_absolute_time`), disk space, file timestamps or active keyboards, or new data the SDK collects: stop and ask, the manifest changes with it.
 - Collect only what the app turned on (network logs, console logs, screenshots, replays) and what the docs list. Network logs pass `GleapNetworkLogSanitizer` before they leave the device.
 - Nothing about the user in logs; ids and counts only.
 
