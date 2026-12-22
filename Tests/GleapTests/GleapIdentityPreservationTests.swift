@@ -140,5 +140,7 @@ final class GleapIdentityPreservationTests: GleapNetworkTestCase {
 
         Gleap.clearIdentity()
         XCTAssertFalse(names().contains("checkout"), "\(names())")
+        // The logout starts a new session: its answer must not land in the next test.
+        XCTAssertTrue(waitUntil { GleapSessionHelper.sharedInstance().currentSession != nil })
     }
 }
