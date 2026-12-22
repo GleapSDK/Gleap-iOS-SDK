@@ -136,6 +136,12 @@ static BOOL GleapDebuggerAttached(void) {
         BOOL stdoutCaptured = [self captureFileDescriptor: STDOUT_FILENO];
         BOOL stderrCaptured = [self captureFileDescriptor: STDERR_FILENO];
         self.streamCaptureActive = stdoutCaptured || stderrCaptured;
+        // Opening the store takes most of a second; done now, a report's read fits its deadline.
+        if (@available(iOS 15.0, *)) {
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [self sharedOSLogStore];
+            });
+        }
     });
 }
 
@@ -308,10 +314,14 @@ static BOOL GleapDebuggerAttached(void) {
         }
 
         BOOL skipNSLog = self.streamCaptureActive;
-        NSDate *startTime = [NSDate date];
+        // The first entry comes after the log snapshot is taken (about 0.7 s, whatever the window); the
+        // limit is for walking a busy log, so it starts there.
+        NSDate *startTime = nil;
         NSMutableArray *entries = [NSMutableArray arrayWithCapacity: kGleapMaxOSLogEntries + 1];
         for (OSLogEntry *entry in enumerator) {
-            if (-[startTime timeIntervalSinceNow] > kGleapOSLogMaxWallClock) {
+            if (startTime == nil) {
+                startTime = [NSDate date];
+            } else if (-[startTime timeIntervalSinceNow] > kGleapOSLogMaxWallClock) {
                 break;
             }
             if (![entry isKindOfClass: [OSLogEntryLog class]]) {
