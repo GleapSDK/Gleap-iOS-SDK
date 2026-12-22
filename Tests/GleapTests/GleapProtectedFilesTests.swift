@@ -300,17 +300,11 @@ final class GleapProtectedFilesTests: GleapNetworkTestCase {
 
         // Done: QuickLook goes and so does the file.
         XCTContext.runActivity(named: "Closing QuickLook deletes the file") { _ in
-            if !preview.isBeingPresented {
-                let dismissed = expectation(description: "QuickLook dismissed")
-                preview.dismiss(animated: false) { dismissed.fulfill() }
-                wait(for: [dismissed], timeout: 10)
-                XCTAssertNil(page.presentedViewController)
-            } else {
-                // In a scene-less SwiftPM test host, UIKit keeps `isBeingPresented == true` and
-                // may not invoke the dismiss completion callback.
-                preview.dismiss(animated: false)
-            }
+            let dismissed = expectation(description: "QuickLook dismissed")
+            preview.dismiss(animated: false) { dismissed.fulfill() }
+            wait(for: [dismissed], timeout: 10)
             preview.delegate?.previewControllerDidDismiss?(preview)
+            XCTAssertNil(page.presentedViewController)
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         }
     }

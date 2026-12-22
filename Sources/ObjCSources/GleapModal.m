@@ -68,22 +68,33 @@
     self.containerView = container;
     [self updateContainerBackgroundColor];
 
-    // Center the modal inside the safe area and cap width at 600pt (90% of safe width on narrower windows).
-    UILayoutGuide *safeGuide = self.safeAreaLayoutGuide;
-    NSLayoutConstraint *widthPercentConstraint = [container.widthAnchor constraintEqualToAnchor:safeGuide.widthAnchor multiplier:0.9];
-    widthPercentConstraint.priority = UILayoutPriorityRequired - 1;
-
-    self.maxWidthConstraint = [container.widthAnchor constraintLessThanOrEqualToConstant:600.0];
-    self.maxWidthConstraint.priority = UILayoutPriorityRequired;
-
+    // compute initial cap based on screen size
+    CGFloat screenW = CGRectGetWidth(self.bounds);
+    CGFloat screenH = CGRectGetHeight(self.bounds);
+    BOOL isLandscape = (screenW > screenH);
+    
+    // In landscape, make the modal significantly smaller
+    CGFloat maxWidth = isLandscape ? 400.0 : 600.0;
+    CGFloat widthMultiplier = isLandscape ? 0.7 : 0.9;
+    
+    // Use priority to make sure max width constraint doesn't conflict with percentage constraint
+    NSLayoutConstraint *widthPercentConstraint = [container.widthAnchor constraintEqualToAnchor:self.widthAnchor multiplier:widthMultiplier];
+    widthPercentConstraint.priority = UILayoutPriorityRequired - 1; // Just below required
+    
+    // Create the max width constraint with higher priority in landscape mode
+    self.maxWidthConstraint = [container.widthAnchor constraintLessThanOrEqualToConstant:maxWidth];
+    self.maxWidthConstraint.priority = isLandscape ? (UILayoutPriorityRequired - 1) : (UILayoutPriorityRequired - 2); // Higher priority in landscape
+    
+    // Set up container constraints - center it and apply width/height constraints
     [NSLayoutConstraint activateConstraints:@[
-        [container.centerXAnchor constraintEqualToAnchor:safeGuide.centerXAnchor],
-        [container.centerYAnchor constraintEqualToAnchor:safeGuide.centerYAnchor],
+        [container.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+        [container.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         widthPercentConstraint,
         self.maxWidthConstraint
     ]];
-
-    NSLayoutConstraint *heightConstraint = [container.heightAnchor constraintLessThanOrEqualToAnchor:safeGuide.heightAnchor multiplier:0.9];
+    
+    // Height constraint - use inequality to avoid conflicts
+    NSLayoutConstraint *heightConstraint = [container.heightAnchor constraintLessThanOrEqualToAnchor:self.heightAnchor multiplier:0.9];
     heightConstraint.priority = UILayoutPriorityRequired - 1;
     heightConstraint.active = YES;
 
@@ -280,32 +291,64 @@ decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
     [GleapURLHandler openURLExternally: url fromViewController: [GleapUIHelper getTopMostViewController]];
 }
 
-// 5) Re-clamp on size/safe-area changes without mutating layout constraints
+// 5) Re-clamp on size/orientation changes
 - (void)layoutSubviews {
     [super layoutSubviews];
-    [self updateHeightCapForAvailableSpace];
-}
 
-- (void)safeAreaInsetsDidChange {
-    [super safeAreaInsetsDidChange];
-    [self updateHeightCapForAvailableSpace];
-}
+    CGFloat screenW = CGRectGetWidth(self.bounds);
+    CGFloat screenH = CGRectGetHeight(self.bounds);
+    BOOL isLandscape = (screenW > screenH);
 
-- (void)updateHeightCapForAvailableSpace {
-    if (self.reportedContentHeight > 0) {
-        CGFloat capped = [self cappedContainerHeight];
-        if (fabs(self.containerHeightConstraint.constant - capped) >= 0.5) {
-            self.containerHeightConstraint.constant = capped;
+    // update width cap - make it smaller in landscape mode
+    self.maxWidthConstraint.constant = isLandscape ? 450.0 : 600.0;
+    
+    // In landscape, give the max width constraint higher priority
+    self.maxWidthConstraint.priority = isLandscape ? (UILayoutPriorityRequired - 1) : (UILayoutPriorityRequired - 2);
+    
+    // Dynamically adjust container width multiplier based on orientation
+    for (NSLayoutConstraint *constraint in self.constraints) {
+        if (constraint.firstAttribute == NSLayoutAttributeWidth &&
+            constraint.multiplier > 0 &&
+            constraint.firstItem != self &&
+            [constraint.firstItem isKindOfClass:[UIView class]]) {
+            // This is likely our width percentage constraint
+            CGFloat newMultiplier = isLandscape ? 0.7 : 0.9;
+            
+            // We can't modify multiplier directly, so recreate the constraint if needed
+            if (fabs(constraint.multiplier - newMultiplier) > 0.01) {
+                NSLayoutConstraint *newConstraint = [NSLayoutConstraint
+                    constraintWithItem:constraint.firstItem
+                    attribute:constraint.firstAttribute
+                    relatedBy:constraint.relation
+                    toItem:constraint.secondItem
+                    attribute:constraint.secondAttribute
+                    multiplier:newMultiplier
+                    constant:constraint.constant];
+                
+                newConstraint.priority = constraint.priority;
+                
+                constraint.active = NO;
+                newConstraint.active = YES;
+            }
         }
     }
+
+    // Re-cap the visible window on rotation (web view keeps its full height).
+    if (self.reportedContentHeight > 0) {
+        self.containerHeightConstraint.constant = [self cappedContainerHeight];
+    }
+
+    // Rotating changes how much room the card has, so it needs to re-lay out
+    // and report a height that fits the new orientation.
     [self sendMaxHeightIfChanged];
 }
 
-// How tall the card may be: 90% of the safe area height.
+// How tall the card may be: a fraction of the screen, smaller in landscape.
 - (CGFloat)maxContentHeight {
-    CGFloat safeH = CGRectGetHeight(self.safeAreaLayoutGuide.layoutFrame);
-    CGFloat availableH = safeH > 0 ? safeH : CGRectGetHeight(self.bounds);
-    return availableH * 0.9;
+    CGFloat screenH = CGRectGetHeight(self.bounds);
+    BOOL isLandscape = CGRectGetWidth(self.bounds) > screenH;
+    CGFloat heightMultiplier = isLandscape ? 0.8 : 0.9;
+    return screenH * heightMultiplier;
 }
 
 // Reported content height, capped to the room the card has.

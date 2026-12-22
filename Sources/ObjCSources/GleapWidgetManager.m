@@ -6,7 +6,6 @@
 //
 
 #import "GleapWidgetManager.h"
-#import "GleapUIHelper.h"
 #import "GleapUIHelper+Internal.h"
 #import "GleapReplayHelper.h"
 #import "GleapMetaDataHelper.h"
@@ -15,10 +14,6 @@
 #import "GleapCore.h"
 #import "GleapCaptureManager.h"
 #import "GleapInternal.h"
-#import "GleapWindowChecker.h"
-#import <os/lock.h>
-
-static os_unfair_lock gleapWidgetStateLock = OS_UNFAIR_LOCK_INIT;
 
 // A transition that UIKit never reports back on ends after this long at the latest, so the ones behind it run.
 static NSTimeInterval const kGleapTransitionTimeout = 15.0;
@@ -124,18 +119,16 @@ GLEAP_INTERNAL
 
 @implementation GleapWidgetManager
 
-@synthesize widgetOpened = _widgetOpened;
-@synthesize widgetMinimized = _widgetMinimized;
-
-- (bool)widgetOpened { os_unfair_lock_lock(&gleapWidgetStateLock); bool v = _widgetOpened; os_unfair_lock_unlock(&gleapWidgetStateLock); return v; }
-- (void)setWidgetOpened:(bool)v { os_unfair_lock_lock(&gleapWidgetStateLock); _widgetOpened = v; os_unfair_lock_unlock(&gleapWidgetStateLock); }
-- (BOOL)widgetMinimized { os_unfair_lock_lock(&gleapWidgetStateLock); BOOL v = _widgetMinimized; os_unfair_lock_unlock(&gleapWidgetStateLock); return v; }
-- (void)setWidgetMinimized:(BOOL)v { os_unfair_lock_lock(&gleapWidgetStateLock); _widgetMinimized = v; os_unfair_lock_unlock(&gleapWidgetStateLock); }
-
-+ (instancetype)sharedInstance {
+/*
+ Returns a shared instance (singleton).
+ */
++ (instancetype)sharedInstance
+{
     static GleapWidgetManager *sharedInstance = nil;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ sharedInstance = [[GleapWidgetManager alloc] init]; });
+    dispatch_once(&onceToken, ^{
+        sharedInstance = [[GleapWidgetManager alloc] init];
+    });
     return sharedInstance;
 }
 
@@ -149,18 +142,46 @@ GLEAP_INTERNAL
     return self;
 }
 
-- (BOOL)isOpened { return self.widgetOpened; }
-- (BOOL)isConnected { return self.widgetOpened && self.gleapWidget != nil && self.gleapWidget.connected; }
-- (BOOL)isWidgetVisible { os_unfair_lock_lock(&gleapWidgetStateLock); BOOL v = _widgetOpened && !_widgetMinimized; os_unfair_lock_unlock(&gleapWidgetStateLock); return v; }
-
-- (void)sendMessageWithData:(NSDictionary *)data {
-    if ([self isConnected]) { [self.gleapWidget sendMessageWithData: data]; }
-    else { @synchronized (self) { [self.messageQueue addObject: data]; } }
+- (BOOL)isOpened {
+    return self.widgetOpened;
 }
 
-- (void)sendSessionUpdate { if ([self isConnected]) { [self.gleapWidget sendSessionUpdate]; } }
-- (void)sendConfigUpdate { if ([self isConnected]) { [self.gleapWidget sendConfigUpdate]; } }
-- (void)showWidget { [self showWidgetFor: @"widget"]; }
+- (BOOL)isConnected {
+    return self.widgetOpened && self.gleapWidget != nil && self.gleapWidget.connected;
+}
+
+- (BOOL)isWidgetVisible {
+    return self.widgetOpened && !self.widgetMinimized;
+}
+
+- (void)sendMessageWithData:(NSDictionary *)data {
+    if ([self isConnected]) {
+        [self.gleapWidget sendMessageWithData: data];
+    } else {
+        // Commands can come from any thread (the wrappers call off the main thread).
+        @synchronized (self) {
+            [self.messageQueue addObject: data];
+        }
+    }
+}
+
+- (void)sendSessionUpdate {
+    if ([self isConnected]) {
+        [self.gleapWidget sendSessionUpdate];
+    }
+}
+
+- (void)sendConfigUpdate {
+    if ([self isConnected]) {
+        [self.gleapWidget sendConfigUpdate];
+    }
+}
+
+#pragma mark - Open / close
+
+- (void)showWidget {
+    [self showWidgetFor: @"widget"];
+}
 
 - (void)showWidgetFor:(NSString *)type {
     if (self.widgetOpened) {
@@ -404,11 +425,10 @@ GLEAP_INTERNAL
     navController.navigationBar.hidden = YES;
     [navController setModalInPresentation: YES];
 
-#if !TARGET_OS_MACCATALYST
-    if ([GleapWindowChecker getKeyWindow].traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassRegular) {
+    if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad)
+    {
         [navController setModalPresentationStyle: UIModalPresentationCustom];
     }
-#endif
 
     // Bottom card survey.
     if ([type isEqualToString: @"survey"]) {

@@ -7,12 +7,10 @@
 
 #import "GleapWindowChecker.h"
 
-static NSUInteger const kGleapMaxWindowCheckAttempts = 20;
-
 @implementation GleapWindowChecker
 
 - (void)waitForKeyWindowToBeReadyWithCompletion:(GleapWindowReadyCompletion)completion {
-    [self checkKeyWindowWithAttempt:0 completion:completion];
+    [self checkKeyWindowWithCompletion:completion];
 }
 
 + (UIWindow *)getKeyWindow {
@@ -68,7 +66,7 @@ static NSUInteger const kGleapMaxWindowCheckAttempts = 20;
 #pragma clang diagnostic pop
 }
 
-- (void)checkKeyWindowWithAttempt:(NSUInteger)attempt completion:(GleapWindowReadyCompletion)completion {
+- (void)checkKeyWindowWithCompletion:(GleapWindowReadyCompletion)completion {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIWindow *keyWindow = [GleapWindowChecker getKeyWindow];
         
@@ -77,10 +75,10 @@ static NSUInteger const kGleapMaxWindowCheckAttempts = 20;
             if (completion) {
                 completion();
             }
-        } else if (attempt + 1 < kGleapMaxWindowCheckAttempts) {
-            // The key window is not ready, check again after a delay (bounded to avoid infinite background polling)
+        } else {
+            // The key window is not ready, check again after a delay
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self checkKeyWindowWithAttempt:attempt + 1 completion:completion];
+                [self checkKeyWindowWithCompletion:completion];
             });
         }
     });

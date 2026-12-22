@@ -61,8 +61,11 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
         self.notificationBadgeLabel.textAlignment = NSTextAlignmentCenter;
         [self.notificationBadgeView addSubview: self.notificationBadgeLabel];
         
-        // Safe area constraints are built by setupClassicButton / setupModernButton once in a window
-        // and adapt automatically to rotations, folds and window resizes.
+        // The edge and safe area constraints are built by setupClassicButton / setupModernButton
+        // once the button is in a window; until then there is nothing to switch on rotation.
+
+        // Register for notification
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(orientationDidChange:) name:UIDeviceOrientationDidChangeNotification object:nil];
     } @catch (NSException *exception) {}
 }
 
@@ -194,35 +197,42 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
         NSLayoutConstraint *widthConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:buttonWidth];
         [self addConstraints:@[heightConstraint, widthConstraint]];
 
-        UIView *container = self.superview;
-        if (container == nil) {
-            return;
-        }
-        UILayoutGuide *guide = container.safeAreaLayoutGuide;
+        UIWindow *window = [GleapWindowChecker getKeyWindow];
 
-        // Pin to the superview's safeAreaLayoutGuide so rotation, iPhone Duo folds,
-        // iPad split view and Mac Catalyst resizes adapt live without idiom checks.
+        // Set the auto layout constraints depending on the button position
         if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_LEFT"]) {
             self.layer.anchorPoint = CGPointMake(0.5, 0.5);
             rotation = 90;
-
-            [[self.centerYAnchor constraintEqualToAnchor: guide.centerYAnchor] setActive: YES];
-            _safeAreaConstraint = [self.leadingAnchor constraintEqualToAnchor: guide.leadingAnchor constant: -(buttonHeight - 6)];
+            
+            [window addConstraint: [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:window attribute:NSLayoutAttributeCenterY multiplier:1 constant: 0]];
+            
+            _edgeConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:window attribute:NSLayoutAttributeLeading multiplier:1 constant: -(buttonHeight - 6)];
+            
+            UILayoutGuide *guide = window.safeAreaLayoutGuide;
+            _safeAreaConstraint = [NSLayoutConstraint constraintWithItem: self attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem: guide attribute:NSLayoutAttributeLeading multiplier:1 constant: -(buttonHeight - 6)];
         } else if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"]) {
             rotation = 0;
             self.layer.anchorPoint = CGPointMake(0, 0);
-
-            _safeAreaConstraint = [self.bottomAnchor constraintEqualToAnchor: guide.bottomAnchor constant: -(buttonHeight / 2)];
-            [[self.rightAnchor constraintEqualToAnchor: guide.rightAnchor constant: -((buttonWidth / 2) + 20)] setActive: YES];
+            
+            _edgeConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:window attribute:NSLayoutAttributeBottom multiplier:1 constant: -(buttonHeight / 2)];
+            
+            UILayoutGuide *guide = window.safeAreaLayoutGuide;
+            
+            _safeAreaConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:guide attribute:NSLayoutAttributeBottom multiplier:1 constant: -(buttonHeight / 2)];
+            
+            [window addConstraint: [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeRight relatedBy:NSLayoutRelationEqual toItem:guide attribute: NSLayoutAttributeRight multiplier:1 constant: -((buttonWidth / 2) + 20)]];
         } else {
             self.layer.anchorPoint = CGPointMake(0.5, 0.5);
-
-            [[self.centerYAnchor constraintEqualToAnchor: guide.centerYAnchor] setActive: YES];
-            _safeAreaConstraint = [self.rightAnchor constraintEqualToAnchor: guide.rightAnchor constant: buttonHeight - 6];
+            
+            [window addConstraint: [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeCenterY relatedBy:NSLayoutRelationEqual toItem:window attribute:NSLayoutAttributeCenterY multiplier:1 constant: 0]];
+            
+            _edgeConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeRight relatedBy:NSLayoutRelationEqual toItem:window attribute:NSLayoutAttributeRight multiplier:1 constant: buttonHeight - 6];
+            
+            UILayoutGuide *guide = window.safeAreaLayoutGuide;
+            _safeAreaConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeRight relatedBy:NSLayoutRelationEqual toItem:guide attribute: NSLayoutAttributeRight multiplier:1 constant: buttonHeight - 6];
         }
-        _safeAreaConstraint.active = YES;
-
-        [self updateAppearanceForSafeArea];
+        
+        [self updateConstraintsForOrientation];
         
         // Update feedback text label frame.
         self.buttonTextLabel.frame = CGRectMake(16, 0, buttonWidth - 32, buttonHeight);
@@ -233,28 +243,154 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
     }
 }
 
-- (void)updateAppearanceForSafeArea {
-    NSDictionary *config = GleapConfigHelper.sharedInstance.config;
-    NSString *feedbackButtonPosition = [config objectForKey: @"feedbackButtonPosition"];
-    if (![feedbackButtonPosition isKindOfClass: [NSString class]] || ![feedbackButtonPosition containsString: @"CLASSIC"]) {
+- (void)orientationDidChange:(NSNotification *)notification {
+    @try {
+        [self updateConstraintsForOrientation];
+    } @catch (NSException *exception) {
+        
+    }
+}
+
+- (UIInterfaceOrientation)reliableInterfaceOrientation {
+    return [GleapWindowChecker reliableInterfaceOrientation];
+}
+
+- (void)updateConstraintsForOrientation {
+    if (![NSThread isMainThread]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf) {
+                [strongSelf updateConstraintsForOrientation];
+            }
+        });
         return;
     }
-
-    UIEdgeInsets insets = self.superview != nil ? self.superview.safeAreaInsets : UIEdgeInsetsZero;
-    BOOL edgeInsetPresent = NO;
-    if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_LEFT"]) {
-        edgeInsetPresent = insets.left > 0.5;
-    } else if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"]) {
-        edgeInsetPresent = insets.bottom > 0.5;
-    } else {
-        edgeInsetPresent = insets.right > 0.5;
+    
+    // Ensure that the application is active
+    UIApplicationState state = [[UIApplication sharedApplication] applicationState];
+    if (state == UIApplicationStateBackground || state == UIApplicationStateInactive) {
+        return;
     }
-
-    self.layer.cornerRadius = 8.0;
-    if (edgeInsetPresent) {
-        self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-    } else {
+    
+    // Get the configuration safely
+    NSDictionary *config = GleapConfigHelper.sharedInstance.config;
+    if (config == nil) {
+        return;
+    }
+    
+    NSString *feedbackButtonPosition = [config objectForKey:@"feedbackButtonPosition"];
+    if (feedbackButtonPosition == nil) {
+        return;
+    }
+    
+    BOOL isClassicButton = [feedbackButtonPosition containsString:@"CLASSIC"];
+    
+    // Update layer properties safely
+    if (isClassicButton) {
+        self.layer.cornerRadius = 8.0;
         self.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
+    }
+    
+    // Ensure constraints are valid
+    if (!self.safeAreaConstraint || !self.edgeConstraint) {
+        return;
+    }
+    
+    if (!self.safeAreaConstraint.firstItem || !self.edgeConstraint.firstItem) {
+        return;
+    }
+    
+    BOOL shouldActivateSafeAreaConstraint = NO;
+    BOOL shouldActivateEdgeConstraint = NO;
+    
+    @try {
+        // Always pin iPad to edge.
+        if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+            shouldActivateSafeAreaConstraint = NO;
+            shouldActivateEdgeConstraint = YES;
+        } else {
+            UIInterfaceOrientation orientation = [self reliableInterfaceOrientation];
+            if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_LEFT"]) {
+                if (orientation == UIInterfaceOrientationLandscapeLeft) {
+                    shouldActivateEdgeConstraint = NO;
+                    shouldActivateSafeAreaConstraint = YES;
+                    self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+                } else {
+                    shouldActivateSafeAreaConstraint = NO;
+                    shouldActivateEdgeConstraint = YES;
+                }
+            } else if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"]) {
+                if (orientation == UIInterfaceOrientationPortrait) {
+                    shouldActivateEdgeConstraint = NO;
+                    shouldActivateSafeAreaConstraint = YES;
+                    self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+                } else {
+                    shouldActivateSafeAreaConstraint = NO;
+                    shouldActivateEdgeConstraint = YES;
+                }
+            } else if ([feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC"]) {
+                if (orientation == UIInterfaceOrientationLandscapeRight) {
+                    shouldActivateEdgeConstraint = NO;
+                    shouldActivateSafeAreaConstraint = YES;
+                    self.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+                } else {
+                    shouldActivateSafeAreaConstraint = NO;
+                    shouldActivateEdgeConstraint = YES;
+                }
+            } else if ([feedbackButtonPosition isEqualToString: @"BOTTOM_LEFT"]) {
+                if (orientation == UIInterfaceOrientationLandscapeLeft) {
+                    shouldActivateEdgeConstraint = NO;
+                    shouldActivateSafeAreaConstraint = YES;
+                } else {
+                    shouldActivateSafeAreaConstraint = NO;
+                    shouldActivateEdgeConstraint = YES;
+                }
+            } else {
+                if (orientation == UIInterfaceOrientationLandscapeRight) {
+                    shouldActivateEdgeConstraint = NO;
+                    shouldActivateSafeAreaConstraint = YES;
+                } else {
+                    shouldActivateSafeAreaConstraint = NO;
+                    shouldActivateEdgeConstraint = YES;
+                }
+            }
+        }
+
+        // A bar on one side of the screen is no notch: the button stays out of it in every
+        // orientation, on iPad too. The classic bottom button moves along the bottom edge instead.
+        UIEdgeInsets screenInsets = self.superview != nil ? self.superview.safeAreaInsets : UIEdgeInsetsZero;
+        if (![feedbackButtonPosition isEqualToString: @"BUTTON_CLASSIC_BOTTOM"] && [GleapOneSidedBar isOnOneSideOnlyWithInsets: screenInsets]) {
+            shouldActivateSafeAreaConstraint = YES;
+            shouldActivateEdgeConstraint = NO;
+        }
+
+        NSMutableArray *toActivate = [NSMutableArray array];
+        NSMutableArray *toDeactivate = [NSMutableArray array];
+        
+        if (shouldActivateSafeAreaConstraint) {
+            [toActivate addObject: self.safeAreaConstraint];
+        } else {
+            [toDeactivate addObject: self.safeAreaConstraint];
+        }
+        
+        if (shouldActivateEdgeConstraint) {
+            [toActivate addObject: self.edgeConstraint];
+        } else {
+            [toDeactivate addObject: self.edgeConstraint];
+        }
+        
+        // Deactivate constraints safely
+        if (toDeactivate.count > 0) {
+            [NSLayoutConstraint deactivateConstraints:toDeactivate];
+        }
+        
+        // Activate constraints safely
+        if (toActivate.count > 0) {
+            [NSLayoutConstraint activateConstraints: toActivate];
+        }
+    } @catch (NSException *exception) {
+        // Handle exceptions if necessary
     }
 }
 
@@ -296,31 +432,51 @@ static const float NOTIFICATION_BADGE_SIZE = 22.0;
         float buttonY = [[GleapConfigHelper sharedInstance] getButtonY];
         
         if (self.superview != nil) {
+            NSLayoutConstraint *yConstraint;
+            NSLayoutConstraint *widthConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeWidth relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:BUTTON_SIZE];
+            NSLayoutConstraint *heightConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1 constant:BUTTON_SIZE];
+            
             UILayoutGuide *guide = self.superview.safeAreaLayoutGuide;
-            NSLayoutConstraint *widthConstraint = [self.widthAnchor constraintEqualToConstant: BUTTON_SIZE];
-            NSLayoutConstraint *heightConstraint = [self.heightAnchor constraintEqualToConstant: BUTTON_SIZE];
-
-            if (_safeAreaConstraint != nil) {
-                _safeAreaConstraint.active = NO;
-            }
+            
             if ([feedbackButtonPosition isEqualToString: @"BOTTOM_LEFT"]) {
-                _safeAreaConstraint = [self.leadingAnchor constraintEqualToAnchor: guide.leadingAnchor constant: buttonX];
+                _edgeConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem: self.superview attribute:NSLayoutAttributeLeading multiplier:1 constant: buttonX];
+                _safeAreaConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:guide attribute:NSLayoutAttributeLeading multiplier:1 constant: buttonX];
             } else {
-                _safeAreaConstraint = [self.trailingAnchor constraintEqualToAnchor: guide.trailingAnchor constant: -buttonX];
+                _edgeConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem: self.superview attribute:NSLayoutAttributeTrailing multiplier:1 constant: -buttonX];
+                _safeAreaConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem:guide attribute:NSLayoutAttributeTrailing multiplier:1 constant: -buttonX];
             }
-
-            NSLayoutConstraint *yConstraint = [self.bottomAnchor constraintEqualToAnchor: guide.bottomAnchor constant: -buttonY];
-            [NSLayoutConstraint activateConstraints: @[yConstraint, widthConstraint, heightConstraint, _safeAreaConstraint]];
+            
+            yConstraint = [NSLayoutConstraint constraintWithItem:self attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:guide attribute:NSLayoutAttributeBottom multiplier:1 constant: -buttonY];
+            
+            [NSLayoutConstraint activateConstraints:@[yConstraint, widthConstraint, heightConstraint]];
+            
+            [self updateConstraintsForOrientation];
         }
     } @catch (NSException *exception) {
         
     }
 }
 
-// A fold, a rotation or a resized window can change safe area insets on any edge.
+// A fold, a rotation or a resized window can move a bar to this side of the screen.
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
-    [self updateAppearanceForSafeArea];
+    [self orientationDidChange: nil];
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    if (!newSuperview) {
+        @try {
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:UIDeviceOrientationDidChangeNotification object:nil];
+        } @catch (NSException *exception) {}
+    }
+    
+    [super willMoveToSuperview:newSuperview];
+}
+
+- (void)dealloc {
+    @try {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:UIDeviceOrientationDidChangeNotification object:nil];
+    } @catch (NSException *exception) {}
 }
 
 @end

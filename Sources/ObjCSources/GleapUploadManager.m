@@ -16,35 +16,31 @@
  Upload file
  */
 + (void)uploadFile: (NSData *)fileData andFileName: (NSString*)filename andContentType: (NSString*)contentType andCompletion: (void (^)(bool success, NSString *fileUrl))completion {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        // A missing name or type is written as "(null)", as the multipart format string always did.
-        NSArray *files = fileData != nil ? @[@{ @"data": fileData, @"name": filename ?: @"(null)", @"type": contentType ?: @"(null)" }] : @[];
-        NSMutableURLRequest *request = [GleapAPIClient uploadRequestWithPath: @"/uploads/sdk" files: files];
-        [GleapAPIClient sendUploadRequest: request completion:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-            if (error != NULL || data == nil || ![GleapAPIClient isSuccessResponse: response]) {
-                return completion(false, nil);
-            }
-            
-            // The answer has to name the uploaded file.
-            id responseDict = [NSJSONSerialization JSONObjectWithData: (NSData * _Nonnull)data options: 0 error: nil];
-            id fileUrl = [responseDict isKindOfClass: [NSDictionary class]] ? [responseDict objectForKey: @"fileUrl"] : nil;
-            if (![fileUrl isKindOfClass: [NSString class]] || [fileUrl length] == 0) {
-                return completion(false, nil);
-            }
-            return completion(true, fileUrl);
-        }];
-    });
+    // A missing name or type is written as "(null)", as the multipart format string always did.
+    NSArray *files = fileData != nil ? @[@{ @"data": fileData, @"name": filename ?: @"(null)", @"type": contentType ?: @"(null)" }] : @[];
+    NSMutableURLRequest *request = [GleapAPIClient uploadRequestWithPath: @"/uploads/sdk" files: files];
+    [GleapAPIClient sendUploadRequest: request completion:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+        if (error != NULL || data == nil || ![GleapAPIClient isSuccessResponse: response]) {
+            return completion(false, nil);
+        }
+        
+        // The answer has to name the uploaded file.
+        id responseDict = [NSJSONSerialization JSONObjectWithData: data options: 0 error: nil];
+        id fileUrl = [responseDict isKindOfClass: [NSDictionary class]] ? [responseDict objectForKey: @"fileUrl"] : nil;
+        if (![fileUrl isKindOfClass: [NSString class]] || [fileUrl length] == 0) {
+            return completion(false, nil);
+        }
+        return completion(true, fileUrl);
+    }];
 }
 
 /*
  Upload image
  */
 + (void)uploadImage: (UIImage *)image andCompletion: (void (^)(bool success, NSString *fileUrl))completion {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
-        NSString *contentType = @"image/jpeg";
-        [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: contentType andCompletion: completion];
-    });
+    NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
+    NSString *contentType = @"image/jpeg";
+    [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: contentType andCompletion: completion];
 }
 
 /*
@@ -116,9 +112,8 @@
  Upload files
  */
 + (void)uploadFiles: (NSArray *)files forEndpoint:(NSString *)endpoint andCompletion: (void (^)(bool success, NSArray *fileUrls))completion {
-    NSArray *filesSnapshot = [files copy];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableURLRequest *request = [GleapAPIClient uploadRequestWithPath: [NSString stringWithFormat: @"/uploads/%@", endpoint] files: filesSnapshot];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSMutableURLRequest *request = [GleapAPIClient uploadRequestWithPath: [NSString stringWithFormat: @"/uploads/%@", endpoint] files: files];
         [GleapAPIClient sendUploadRequest: request completion:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
             if (error != NULL || data == nil || ![GleapAPIClient isSuccessResponse: response]) {
                 return completion(false, nil);
@@ -126,9 +121,9 @@
             
             // The answer has to name every uploaded file, in the order they were sent: callers
             // match the URLs to their files by position.
-            id responseDict = [NSJSONSerialization JSONObjectWithData: (NSData * _Nonnull)data options: 0 error: nil];
+            id responseDict = [NSJSONSerialization JSONObjectWithData: data options: 0 error: nil];
             id fileUrls = [responseDict isKindOfClass: [NSDictionary class]] ? [responseDict objectForKey: @"fileUrls"] : nil;
-            if (![GleapUploadManager isFileUrlList: fileUrls forFiles: filesSnapshot]) {
+            if (![GleapUploadManager isFileUrlList: fileUrls forFiles: files]) {
                 return completion(false, nil);
             }
             return completion(true, fileUrls);
