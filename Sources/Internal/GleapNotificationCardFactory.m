@@ -4,6 +4,7 @@
 //
 
 #import "GleapNotificationCardFactory.h"
+#import "GleapHttpTrafficFormatting.h"
 #import "GleapConfigHelper.h"
 #import "GleapSessionHelper.h"
 #import "GleapTranslationHelper.h"
@@ -124,13 +125,7 @@
             return nil;
         }
 
-        NSISO8601DateFormatter *isoFormatter = [[NSISO8601DateFormatter alloc] init];
-        isoFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
-        NSDate *date = [isoFormatter dateFromString: timestamp];
-        if (date == nil) {
-            isoFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
-            date = [isoFormatter dateFromString: timestamp];
-        }
+        NSDate *date = [GleapHttpTrafficFormatting parseLogDate: timestamp];
         if (date == nil) {
             return nil;
         }
@@ -588,7 +583,7 @@
             NSNumber *currentStepNumber = [notificationData objectForKey:@"currentStep"];
             NSNumber *totalStepsNumber = [notificationData objectForKey:@"totalSteps"];
 
-            if (currentStepNumber && totalStepsNumber) {
+            if ([currentStepNumber isKindOfClass: [NSNumber class]] && [totalStepsNumber isKindOfClass: [NSNumber class]] && totalStepsNumber.doubleValue > 0) {
                 double currentStep = [currentStepNumber doubleValue];
                 double totalSteps = [totalStepsNumber doubleValue];
 

@@ -29,9 +29,13 @@ NS_ASSUME_NONNULL_BEGIN
  Returns sanitized copies of the network log entries:
  - entries whose URL matches the blacklist (or a Gleap host) are dropped,
  - request and response headers named like an ignored prop are removed (case-insensitive),
- - Authorization, Proxy-Authorization, Cookie and Set-Cookie values are replaced by "[REDACTED]",
+ - credential headers (Authorization, Cookie, Set-Cookie, X-Api-Key, Gleap-Hash, ...) keep their
+   name and get the value "[REDACTED]",
+ - URL user info becomes "***@" and credential parameters in the query or fragment (token,
+   access_token, password, sig, ...) get the value "[REDACTED]",
  - ignored props are removed from JSON bodies at any depth (a prop with dots is also a path
-   from the root, e.g. "user.password"), from form-encoded bodies and from URL query parameters.
+   from the root, e.g. "user.password"), from form-encoded bodies and from the URL's query and
+   fragment; a cut JSON body that holds an ignored object or array is replaced as a whole.
  Entries that are not dictionaries are dropped. Bodies that do not change stay byte-identical.
  */
 + (NSArray<NSDictionary *> *)sanitizeNetworkLogs:(nullable NSArray *)networkLogs

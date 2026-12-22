@@ -152,7 +152,7 @@ typedef NS_ENUM(NSInteger, GleapFrameRecorderState) {
         if (error) { *error = [GleapFrameRecorder errorWithCode: 2 description: @"No window scene to record."]; }
         return NO;
     }
-    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : UIScreen.mainScreen.scale;
+    CGFloat screenScale = scene.screen.scale > 0 ? scene.screen.scale : (scene.traitCollection.displayScale > 0 ? scene.traitCollection.displayScale : 1.0);
     self.outputSize = [GleapCaptureRenderer videoSizeForCanvasSize: canvas.size screenScale: screenScale maxLongEdge: kGleapVideoMaxLongEdge];
 
     NSError *directoryError = nil;
@@ -599,8 +599,8 @@ typedef NS_ENUM(NSInteger, GleapFrameRecorderState) {
         result.height = (NSInteger)self.outputSize.height;
         result.duration = duration;
         result.frameCount = self.queueTotalFrames;
-        NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath: url.path error: nil];
-        result.fileSize = [attributes fileSize];
+        NSNumber *fileSize = [url resourceValuesForKeys: @[NSURLFileSizeKey] error: nil][NSURLFileSizeKey];
+        result.fileSize = [fileSize unsignedLongLongValue];
         // Start and end are set on the main queue before the completion runs.
         completion(result, nil);
     };

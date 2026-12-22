@@ -39,6 +39,10 @@ static const CGFloat kGleapNotificationStackHeadroom = 17.0;
 /// Draws the notification cards again from the current list, for the key window as it is now.
 - (void)renderNotifications;
 
+/// Shows or hides the chat button, the banner and the modal, as an animatable change of their alpha. The one place that
+/// decides it: nothing shows while the widget is open, also while it is minimized for a capture.
+- (void)updateOverlayAlphas;
+
 @end
 
 /// Stacking, expanding and animating the notification cards.

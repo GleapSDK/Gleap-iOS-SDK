@@ -6,7 +6,7 @@
 //
 
 #import "GleapWidgetManager.h"
-#import "GleapUIHelper.h"
+#import "GleapUIHelper+Internal.h"
 #import "GleapReplayHelper.h"
 #import "GleapMetaDataHelper.h"
 #import "GleapScreenshotManager.h"
@@ -593,7 +593,7 @@ GLEAP_INTERNAL
         return;
     }
 
-    UIViewController *top = [GleapUIHelper getTopMostViewController];
+    UIViewController *top = [GleapUIHelper topViewControllerForScene: self.minimizedScene] ?: [GleapUIHelper getTopMostViewController];
     if (top == nil || top == controller || controller.isBeingDismissed || [self isMidTransition: top]) {
         // Another presentation is on its way in or out: try again in a moment.
         [self retryRestoreTransition: transition attempt: attempt end: end];

@@ -6,6 +6,7 @@
 //
 
 #import "GleapSessionHelper.h"
+#import "GleapHttpTrafficFormatting.h"
 #import "GleapInternal.h"
 #import "GleapAPIClient.h"
 #import "GleapCore.h"
@@ -56,7 +57,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
 @property (nonatomic, copy, nullable) NSString *sentUserJwtGleapId;
 // Gleap.setAuthTokens (memory only): the tokens, names removed but not yet sent, and the session
 // that has them all (nil while a change waits).
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *authTokens;
+@property (nonatomic, strong, readonly) NSMutableDictionary<NSString *, NSString *> *authTokens;
 @property (nonatomic, strong) NSMutableSet<NSString *> *removedAuthTokens;
 @property (nonatomic, copy, nullable) NSString *authTokensSentFor;
 // Bumped whenever a grant is stored or dropped: only the latest scheduled renewal runs.
@@ -436,7 +437,11 @@ static NSUInteger const kGleapIdentifyRetries = 2;
         NSLog(@"[GLEAP_SDK] setAuthTokens expects a dictionary of { name: token }.");
         return;
     }
-    NSRegularExpression *validName = [NSRegularExpression regularExpressionWithPattern: @"^[a-zA-Z][a-zA-Z0-9_-]{0,39}$" options: 0 error: nil];
+    static NSRegularExpression *validName = nil;
+    static dispatch_once_t validNameOnce;
+    dispatch_once(&validNameOnce, ^{
+        validName = [NSRegularExpression regularExpressionWithPattern: @"^[a-zA-Z][a-zA-Z0-9_-]{0,39}$" options: 0 error: nil];
+    });
     BOOL changed = NO;
     @synchronized (self) {
         for (id name in tokens) {
@@ -546,7 +551,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *type = [pushAction objectForKey: @"type"];
     NSString *itemId = [pushAction objectForKey: @"id"];
     
-    if (itemId != nil && itemId.length > 0) {
+    if ([type isKindOfClass: [NSString class]] && [itemId isKindOfClass: [NSString class]] && itemId.length > 0) {
         if ([type isEqualToString: @"news"]) {
             [Gleap openNewsArticle: itemId];
         } else if ([type isEqualToString: @"checklist"]) {
@@ -1384,14 +1389,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
 }
 
 + (nullable NSDate *)dateFromISOString:(NSString *)value {
-    NSISO8601DateFormatter *formatter = [[NSISO8601DateFormatter alloc] init];
-    formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
-    NSDate *date = [formatter dateFromString: value];
-    if (date == nil) {
-        formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
-        date = [formatter dateFromString: value];
-    }
-    return date;
+    return [GleapHttpTrafficFormatting parseLogDate: value];
 }
 
 - (void)applicationDidBecomeActive {

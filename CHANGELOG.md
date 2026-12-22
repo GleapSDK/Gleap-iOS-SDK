@@ -1,5 +1,41 @@
 ## Unreleased
+Added: the Swift package builds for Mac Catalyst apps; links open in the default browser there.
+
+Added: reports carry more device context: memory, CPU cores and load, thermal state, network type, orientation, light or dark mode, time zone and app state. Each field can be left out with `envDataPropsToIgnore`.
+
+Changed: console logs in reports mask passwords, tokens, API keys, authorization headers, JWTs and private keys as `[REDACTED]`, with the same rules as every other Gleap SDK.
+
+Changed: network logs mask 16 credential headers (such as `Authorization` and `Cookie`) and credential URL parameters (such as `token`, `password` and `api_key`, also in the fragment), and drop `user:password@` from URLs. A cut JSON body that held an ignored field is sent as `[body redacted]`.
+
+Changed: a blacklisted URL is matched without regard to case and is not recorded at all.
+
+Changed: the privacy manifest declares the free disk space reason (`7D9E.1`) and the device ID; the free disk space is read only for reports the user sends.
+
+Fixed: `os_log` and `Logger` messages, and `print` in Flutter apps, reach reports and tickets sent from the Messenger again; time limits stopped reading the unified log before its first entry. Lines that iOS itself logs are left out.
+
+Fixed: crashes on unexpected data from the Messenger, a banner, a push notification or an in-app notification.
+
+Fixed: events logged before `clearIdentity` are no longer sent with the next user's session.
+
+Fixed: session replays restart after Control Center, an alert or Face ID, not only after the app was in the background.
+
+Fixed: a survey that never appeared no longer closes the next widget when its load time runs out.
+
+Fixed: banner and modal pages talk to the app only from their own origin, and a link to another site opens outside the page.
+
+Fixed: screenshots of very large screens are scaled down instead of failing, and text fields with the iOS 17 credit card content types are masked.
+
 Fixed: a replay frame of zero size no longer crashes (it is skipped); the replay frame and the fallback screen capture use `UIGraphicsImageRenderer` instead of the deprecated `UIGraphicsBeginImageContext` calls, with the same size, scale and transparency as before.
+
+Fixed: the screenshot in a bug form shows the app without the chat button. Session replays keep it, and everything else in the picture stays as it is.
+
+Fixed: VoiceOver finds the chat button: it is a button with a name (the project's button text, otherwise "Open support chat") and reads the unread count.
+
+Fixed: a banner that finished loading while the widget was open appeared over the app during a requested screenshot or recording, and the picture showed a black box in place of the chat button. Nothing of Gleap shows while its widget is open now.
+
+Fixed: a banner no longer appears before its content has loaded, a modal no longer comes back while it closes, and the classic button stays hidden while message cards are shown.
+
+Changed: a protected file whose name has an extension opens without asking iOS for its type first, which was slow right after the system started.
 
 ## 19.12.0
 All Gleap SDKs now share one version number; this release follows 19.5.1. It is not on CocoaPods trunk, which is read-only since December 2, 2026: use Swift Package Manager, or `pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.12.0'` in your Podfile.

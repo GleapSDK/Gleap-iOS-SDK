@@ -30,6 +30,7 @@
 }
 
 - (void)start {
+#if !TARGET_OS_MACCATALYST
     @try {
         NSOperationQueue *mainQueue = [NSOperationQueue mainQueue];
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationUserDidTakeScreenshotNotification
@@ -41,6 +42,7 @@
             }
         }];
     } @catch(id anException) {}
+#endif
 }
 
 @end

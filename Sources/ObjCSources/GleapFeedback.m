@@ -9,6 +9,7 @@
 #import "GleapConsoleLogHelper.h"
 #import "GleapCustomDataHelper.h"
 #import "GleapMetaDataHelper.h"
+#import "GleapMetaDataHelper+Internal.h"
 #import "GleapAttachmentHelper.h"
 #import "GleapUploadManager.h"
 #import "GleapEventLogHelper.h"
@@ -21,7 +22,7 @@
 #import "GleapAPIClient.h"
 
 // How long a report waits for the unified log before it is sent without it.
-static NSTimeInterval const kGleapReportConsoleLogDeadline = 1.0;
+static NSTimeInterval const kGleapReportConsoleLogDeadline = 2.0;
 
 @implementation GleapFeedback
 
@@ -115,7 +116,7 @@ static NSTimeInterval const kGleapReportConsoleLogDeadline = 1.0;
     if ([self.excludeData objectForKey: @"replays"] != nil && [[self.excludeData objectForKey: @"replays"] boolValue] == YES) {
         completion(YES);
     } else {
-        NSArray *replaySteps = [GleapReplayHelper sharedInstance].replaySteps;
+        NSArray *replaySteps = [[GleapReplayHelper sharedInstance].replaySteps copy];
         if (replaySteps != nil && replaySteps.count > 0) {
             NSNumber *replayInterval = [NSNumber numberWithInt: GleapReplayHelper.sharedInstance.timerInterval * 1000];
             [GleapUploadManager uploadStepImages: replaySteps andCompletion:^(bool success, NSArray * _Nonnull fileUrls) {
@@ -157,7 +158,9 @@ static NSTimeInterval const kGleapReportConsoleLogDeadline = 1.0;
 
 - (void)prepareMainThreadData {
     // GleapMetaDataHelper reads UIScreen/UIDevice which require the main thread.
-    [self attachData: @{ @"metaData": [[GleapMetaDataHelper sharedInstance] getMetaData] }];
+    // Disk space is only included for interactive user-submitted reports (privacy reason 7D9E.1).
+    BOOL isSilent = [[self.data objectForKey: @"isSilent"] boolValue];
+    [self attachData: @{ @"metaData": [[GleapMetaDataHelper sharedInstance] getMetaDataIncludingDiskSpace: !isSilent] }];
 }
 
 /*

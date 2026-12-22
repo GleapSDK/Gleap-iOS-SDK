@@ -831,7 +831,7 @@ typedef void (^GleapUserJwtProvider)(void (^completion)(NSString * _Nullable tok
 @property (nonatomic, retain) NSString* frameUrl;
 @property (nonatomic, retain) NSString* bannerUrl;
 @property (nonatomic, retain) NSString* modalUrl;
-@property (nonatomic, retain) NSArray* blacklist;
+@property (atomic, retain) NSArray* blacklist; // read on the thread of every logged request
 @property (nonatomic, retain) NSArray *networkLogPropsToIgnore;
 @property (nonatomic, assign) int initialized;
 @property (nonatomic, assign) bool closeWidgetOnExternalLinkOpen;

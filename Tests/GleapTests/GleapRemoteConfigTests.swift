@@ -253,4 +253,19 @@ final class GleapRemoteConfigTests: GleapNetworkTestCase {
         XCTAssertEqual(GleapStubURLProtocol.requests(path: "/config/other-key").count, 1)
         XCTAssertEqual(spy.calls("configLoaded").count, 2)
     }
+
+    /// Becoming active restarts the replays a second later; a config that turned them off in
+    /// between wins.
+    func testReplaysTurnedOffRightAfterTheAppBecameActiveStayOff() {
+        let replays = GleapReplayHelper.sharedInstance()
+        load(["enableReplays": true])
+        XCTAssertTrue(replays.running)
+
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        load(["enableReplays": false])
+        spin(1.5)
+
+        XCTAssertFalse(replays.running)
+        XCTAssertFalse((replays.replayTimer as Timer?)?.isValid == true)
+    }
 }

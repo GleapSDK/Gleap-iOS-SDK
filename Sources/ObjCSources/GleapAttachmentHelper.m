@@ -34,6 +34,9 @@
  * Attaches a file to the bug report
  */
 + (bool)addAttachmentWithPath: (NSString *)filePath {
+    if (![filePath isKindOfClass: [NSString class]] || filePath.length == 0) {
+        return false;
+    }
     if (![[NSFileManager defaultManager] fileExistsAtPath: filePath]) {
         return false;
     }
@@ -48,6 +51,9 @@
 }
 
 + (bool)addAttachmentWithData:(NSData *)data andName:(NSString *)name {
+    if (![data isKindOfClass: [NSData class]] || ![name isKindOfClass: [NSString class]] || name.length == 0) {
+        return false;
+    }
     // Checked and added under the lock, so concurrent calls can't pass the limit together, and a
     // report never copies the list while it changes.
     GleapAttachmentHelper *helper = [GleapAttachmentHelper sharedInstance];
@@ -63,7 +69,7 @@
         }
         
         NSString * mimeType = @"text/plain";
-        NSString *pathExtension = [name pathExtension];
+        NSString *pathExtension = [[name pathExtension] lowercaseString];
         
         if ([pathExtension isEqualToString: @"json"]) {
             mimeType = @"application/json";

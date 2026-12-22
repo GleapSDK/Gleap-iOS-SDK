@@ -123,4 +123,22 @@ final class GleapIdentityPreservationTests: GleapNetworkTestCase {
             XCTAssertTrue(Gleap.isUserIdentified(), name)
         }
     }
+
+    /// Only a logout ends the user's events. A refused identify is still the same person, and the
+    /// events tracked so far belong in their reports.
+    func testEventsStayWhenAnIdentifyIsRefusedAndLeaveWithALogout() throws {
+        let events = GleapEventLogHelper.sharedInstance()
+        let names = { (events.getLogs() as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+        installSession(gleapId: "gid-guest", gleapHash: "ghash-guest")
+        GleapStubURLProtocol.stub("POST", "/sessions/identify", .json(["errors": [["message": "wrong user hash"]]], status: 400))
+        GleapStubURLProtocol.stub("POST", "/sessions", Self.sessionReply(gleapId: "gid-fresh", gleapHash: "ghash-fresh"))
+        Gleap.trackEvent("checkout")
+
+        Gleap.identifyContact("user-1", andData: user(), andUserHash: "wrong")
+        XCTAssertTrue(waitUntil { UserDefaults.standard.string(forKey: "gleapId") == "gid-fresh" })
+        XCTAssertTrue(names().contains("checkout"), "\(names())")
+
+        Gleap.clearIdentity()
+        XCTAssertFalse(names().contains("checkout"), "\(names())")
+    }
 }

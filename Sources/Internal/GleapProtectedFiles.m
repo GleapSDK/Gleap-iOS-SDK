@@ -68,7 +68,11 @@ GLEAP_INTERNAL
         return nil;
     }
     NSString *path = file.percentEncodedPath ?: @"";
-    NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern: @"^(?:/files)?/af/([a-f0-9]{24})$" options: 0 error: nil];
+    static NSRegularExpression *pattern = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        pattern = [NSRegularExpression regularExpressionWithPattern: @"^(?:/files)?/af/([a-f0-9]{24})$" options: 0 error: nil];
+    });
     NSTextCheckingResult *match = [pattern firstMatchInString: path options: 0 range: NSMakeRange(0, path.length)];
     return match != nil ? [path substringWithRange: [match rangeAtIndex: 1]] : nil;
 }
@@ -246,8 +250,13 @@ GLEAP_INTERNAL
         base = @"file";
     }
     BOOL hasExtension = [base rangeOfString: @"\\.[A-Za-z0-9]{1,8}$" options: NSRegularExpressionSearch].location != NSNotFound;
-    NSString *extension = response.MIMEType.length > 0 ? [UTType typeWithMIMEType: response.MIMEType].preferredFilenameExtension : nil;
-    return hasExtension || extension.length == 0 ? base : [base stringByAppendingPathExtension: extension];
+    NSString *type = response.MIMEType;
+    if (hasExtension || type == nil) {
+        // Only asked when needed: the answer can take seconds right after the system started (seen on fresh simulators).
+        return base;
+    }
+    NSString *extension = [UTType typeWithMIMEType: type].preferredFilenameExtension;
+    return extension.length == 0 ? base : [base stringByAppendingPathExtension: extension];
 }
 
 /// The last part of `name` (a link's text can be a URL), without characters a file name cannot hold.

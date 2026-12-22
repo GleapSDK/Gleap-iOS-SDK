@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "Gleap",
-    platforms: [.iOS(.v15)],
+    platforms: [.iOS(.v15), .macCatalyst(.v15)],
     products: [
         .library(
             name: "Gleap",

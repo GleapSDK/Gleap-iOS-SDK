@@ -127,4 +127,75 @@ final class GleapNetworkLogSanitizerTests: XCTestCase {
         XCTAssertNil((payload["user"] as! [String: Any])["password"])
         XCTAssertEqual((payload["user"] as! [String: Any])["id"] as? Int, 1)
     }
+
+    func testAllDefaultSensitiveHeadersAreMaskedWithoutConfiguration() {
+        let headers: [String: Any] = [
+            "Authorization": "Bearer a",
+            "Proxy-Authorization": "Basic b",
+            "Cookie": "c=1",
+            "Set-Cookie": "d=2",
+            "X-Api-Key": "e",
+            "Api-Key": "f",
+            "X-Auth-Token": "g",
+            "X-Access-Token": "h",
+            "X-CSRF-Token": "i",
+            "X-XSRF-Token": "j",
+            "X-Session-Token": "k",
+            "X-Amz-Security-Token": "l",
+            "Api-Token": "m",
+            "Gleap-Hash": "n",
+            "Gleap-Grant": "o",
+            "X-File-Session": "p",
+            "Accept": "application/json"
+        ]
+        let result = sanitize([entry(requestHeaders: headers)])
+        let outHeaders = (result[0]["request"] as! [String: Any])["headers"] as! [String: Any]
+        for key in headers.keys where key != "Accept" {
+            XCTAssertEqual(outHeaders[key] as? String, "[REDACTED]", "header \(key) should be masked")
+        }
+        XCTAssertEqual(outHeaders["Accept"] as? String, "application/json")
+    }
+
+    func testURLUserInfoAndDefaultSensitiveQueryAndFragmentParamsAreRedacted() {
+        let url = "https://alice:s3cr3t@api.example.com/cb?access_token=tok1&api_key=k1&page=2#id_token=tok2&section=top"
+        let result = sanitize([entry(url: url)])
+        let sanitizedURL = result[0]["url"] as? String ?? ""
+        XCTAssertFalse(sanitizedURL.contains("alice:s3cr3t"))
+        XCTAssertTrue(sanitizedURL.hasPrefix("https://***@api.example.com/cb?"))
+        XCTAssertFalse(sanitizedURL.contains("tok1"))
+        XCTAssertFalse(sanitizedURL.contains("k1"))
+        XCTAssertFalse(sanitizedURL.contains("tok2"))
+        XCTAssertTrue(sanitizedURL.contains("page=2"))
+        XCTAssertTrue(sanitizedURL.contains("section=top"))
+    }
+
+    func testCaseInsensitiveBlacklistAndFailClosedTruncatedContainerJSON() {
+        let dropped = sanitize([entry(url: "https://Tracking.Example.com/pixel")], blacklist: ["tracking.example.com"])
+        XCTAssertTrue(dropped.isEmpty)
+
+        let truncatedNested = "{\"credentials\":{\"secret\":\"abc\"" + "\n… [truncated, 200000 bytes]"
+        let result = sanitize([entry(responseText: truncatedNested)], props: ["credentials"])
+        let text = (result[0]["response"] as! [String: Any])["responseText"] as? String
+        XCTAssertEqual(text, "[body redacted]")
+    }
+
+    /// The URL cases every Gleap SDK shares: user info and credential parameters are masked, nothing else changes.
+    func testEveryURLContractCaseGivesExactlyTheExpectedURL() {
+        let cases: [(String, String)] = [
+            ("https://user:pass@a.com/x", "https://***@a.com/x"),
+            ("https://a.com/x?token=abc&tab=1", "https://a.com/x?token=[REDACTED]&tab=1"),
+            ("https://a.com/x?TOKEN=abc&tab=1", "https://a.com/x?TOKEN=[REDACTED]&tab=1"),
+            ("https://a.com/x?user%5Bpassword%5D=abc&user[name]=x", "https://a.com/x?user%5Bpassword%5D=[REDACTED]&user[name]=x"),
+            ("https://a.com/cb#access_token=abc&state=1", "https://a.com/cb#access_token=[REDACTED]&state=1"),
+            ("https://a.com/#/route?token=abc&x=1", "https://a.com/#/route?token=[REDACTED]&x=1"),
+            ("/api/me?api_key=abc", "/api/me?api_key=[REDACTED]"),
+            ("https://a.com/p@2x.png?q=x#section", "https://a.com/p@2x.png?q=x#section"),
+            ("https://a.com/x?token=", "https://a.com/x?token="),
+            ("https://a.com/x?mytoken=abc", "https://a.com/x?mytoken=abc"),
+        ]
+        for (input, expected) in cases {
+            let result = sanitize([entry(url: input)])
+            XCTAssertEqual(result.first?["url"] as? String, expected, "input: \(input)")
+        }
+    }
 }
