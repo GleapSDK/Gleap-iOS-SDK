@@ -42,7 +42,7 @@ $ pod init
 **Open your Podfile and add:**
 
 ```
-pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '19.13.0'
+pod 'Gleap', :git => 'https://github.com/GleapSDK/Gleap-iOS-SDK.git', :tag => '20.0.0'
 ```
 
 CocoaPods trunk is read-only since December 2, 2026, so a plain `pod 'Gleap'` only finds 19.5.1 and older. The line above takes the SDK from GitHub; change the tag to the version you want. Swift Package Manager is the recommended setup.
