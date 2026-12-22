@@ -38,9 +38,14 @@
  Upload image
  */
 + (void)uploadImage: (UIImage *)image andCompletion: (void (^)(bool success, NSString *fileUrl))completion {
-    NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
-    NSString *contentType = @"image/jpeg";
-    [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: contentType andCompletion: completion];
+    // Encoding a full screen JPEG takes long enough to drop frames: not on the main thread. The request
+    // reads the session, which belongs to the main thread.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *imageData = UIImageJPEGRepresentation(image, 0.8);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self uploadFile: imageData andFileName: @"screenshot.jpeg" andContentType: @"image/jpeg" andCompletion: completion];
+        });
+    });
 }
 
 /*

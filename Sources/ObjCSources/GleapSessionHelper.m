@@ -551,7 +551,7 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     NSString *type = [pushAction objectForKey: @"type"];
     NSString *itemId = [pushAction objectForKey: @"id"];
     
-    if (itemId != nil && itemId.length > 0) {
+    if ([type isKindOfClass: [NSString class]] && [itemId isKindOfClass: [NSString class]] && itemId.length > 0) {
         if ([type isEqualToString: @"news"]) {
             [Gleap openNewsArticle: itemId];
         } else if ([type isEqualToString: @"checklist"]) {
@@ -1029,6 +1029,8 @@ static NSUInteger const kGleapIdentifyRetries = 2;
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapId"];
     [[NSUserDefaults standardUserDefaults] removeObjectForKey: @"gleapHash"];
     [[GleapGrant sharedInstance] clear];
+    // The user's events would otherwise be pinged under the next session and land in its reports.
+    [[GleapEventLogHelper sharedInstance] clear];
     
     // Update widget session
     [[GleapWidgetManager sharedInstance] sendSessionUpdate];

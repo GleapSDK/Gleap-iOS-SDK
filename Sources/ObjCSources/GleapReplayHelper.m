@@ -52,7 +52,8 @@ static NSUInteger const kGleapMaxReplaySteps = 60;
     self.frameQueue = dispatch_queue_create("io.gleap.replay.frames", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
     
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillResignActive:) name: UIApplicationWillResignActiveNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appWillEnterForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
+    // Control Center, an alert or Face ID resign active without going to the background: restart on becoming active.
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDidBecomeActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
 }
 
 - (void)appWillResignActive:(NSNotification*)notification {
@@ -61,7 +62,7 @@ static NSUInteger const kGleapMaxReplaySteps = 60;
     }
 }
 
-- (void)appWillEnterForeground:(NSNotification*)notification {
+- (void)appDidBecomeActive:(NSNotification*)notification {
     // Reactivate the replays.
     if (self.running) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{

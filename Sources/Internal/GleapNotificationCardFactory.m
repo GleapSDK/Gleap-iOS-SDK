@@ -583,7 +583,7 @@
             NSNumber *currentStepNumber = [notificationData objectForKey:@"currentStep"];
             NSNumber *totalStepsNumber = [notificationData objectForKey:@"totalSteps"];
 
-            if (currentStepNumber && totalStepsNumber) {
+            if ([currentStepNumber isKindOfClass: [NSNumber class]] && [totalStepsNumber isKindOfClass: [NSNumber class]] && totalStepsNumber.doubleValue > 0) {
                 double currentStep = [currentStepNumber doubleValue];
                 double totalSteps = [totalStepsNumber doubleValue];
 

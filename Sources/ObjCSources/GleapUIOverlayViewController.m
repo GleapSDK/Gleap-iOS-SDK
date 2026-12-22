@@ -25,6 +25,14 @@
     return [GleapWindowChecker getKeyWindow];
 }
 
+// The string at `path` in a server notification, nil when any step has another type.
++ (NSString *)stringAtPath:(NSArray<NSString *> *)path in:(id)object {
+    for (NSString *key in path) {
+        object = [object isKindOfClass: [NSDictionary class]] ? [(NSDictionary *)object objectForKey: key] : nil;
+    }
+    return [object isKindOfClass: [NSString class]] ? object : nil;
+}
+
 - (void)performNotificationAction:(UITapGestureRecognizer *)sender {
     if (sender == nil || sender.view == nil) {
         return;
@@ -44,9 +52,9 @@
 
     NSDictionary *notification = [self.internalNotifications objectAtIndex: tag];
     if (notification != nil) {
-        NSString *shareToken = [notification valueForKeyPath: @"data.conversation.shareToken"];
-        NSString *newsId = [notification valueForKeyPath: @"data.news.id"];
-        NSString *checklistId = [notification valueForKeyPath: @"data.checklist.id"];
+        NSString *shareToken = [GleapUIOverlayViewController stringAtPath: @[@"data", @"conversation", @"shareToken"] in: notification];
+        NSString *newsId = [GleapUIOverlayViewController stringAtPath: @[@"data", @"news", @"id"] in: notification];
+        NSString *checklistId = [GleapUIOverlayViewController stringAtPath: @[@"data", @"checklist", @"id"] in: notification];
         if (shareToken != nil) {
             [Gleap openConversation: shareToken];
         } else if (newsId != nil) {

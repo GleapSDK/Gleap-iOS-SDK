@@ -53,13 +53,12 @@
         
         if (screenshot != nil) {
             [GleapScreenshotManager sharedInstance].screenshot = screenshot;
-            NSLog(@"Gleap: Screenshot captured successfully");
             
             if (completion) {
                 completion(screenshot, nil);
             }
         } else {
-            NSLog(@"Gleap: Failed to capture screenshot");
+            NSLog(@"[GLEAP_SDK] Failed to capture a screenshot.");
             NSError *error = [NSError errorWithDomain:@"GleapScreenshotError" 
                                                code:1001 
                                            userInfo:@{NSLocalizedDescriptionKey: @"Failed to capture screenshot"}];

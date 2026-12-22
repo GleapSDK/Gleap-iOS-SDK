@@ -255,6 +255,8 @@ GLEAP_INTERNAL
 
 - (void)closeWidget: (void (^)(void))completion {
     self.connected = NO;
+    // A survey that never came on screen gets no viewWillDisappear: its timeout would close the next widget.
+    [self invalidateTimeout];
     
     [[GleapWidgetManager sharedInstance] closeWidgetWithAnimation: !self.isCardSurvey andCompletion:^{
         if (completion != nil) {
@@ -271,7 +273,7 @@ GLEAP_INTERNAL
     
     NSMutableDictionary *sessionUpdateData = [[NSMutableDictionary alloc] initWithDictionary: @{
         @"sessionData": currentSession,
-        @"apiUrl": Gleap.sharedInstance.apiUrl,
+        @"apiUrl": GleapObjectOrNull(Gleap.sharedInstance.apiUrl),
         @"sdkKey": Gleap.sharedInstance.projectId,
         // Lets the widget hand a verified contact's session over (adopt-session) and have the app
         // open a protected conversation file (open-protected-file).
@@ -307,7 +309,7 @@ GLEAP_INTERNAL
         @"data": @{
             @"config": GleapConfigHelper.sharedInstance.config,
             @"actions": GleapConfigHelper.sharedInstance.projectActions,
-            @"overrideLanguage": GleapTranslationHelper.sharedInstance.language,
+            @"overrideLanguage": GleapObjectOrNull(GleapTranslationHelper.sharedInstance.language),
             @"isApp": @(YES),
             // Surveys 2.0: this SDK fires the survey callbacks from notify-event outbound-sent
             // (surveyCompleted:), so the messenger sends no legacy send-feedback after a completion.
@@ -506,13 +508,13 @@ GLEAP_INTERNAL
 }
 
 - (void)notifyToolExecution:(NSDictionary *)toolExecution {
-    if (Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(onToolExecution:)]) {
+    if ([toolExecution isKindOfClass: [NSDictionary class]] && Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(onToolExecution:)]) {
         [Gleap.sharedInstance.delegate onToolExecution: toolExecution];
     }
 }
 
 - (void)executeFrontendTool:(NSDictionary *)toolCall {
-    if (toolCall == nil) {
+    if (![toolCall isKindOfClass: [NSDictionary class]]) {
         return;
     }
     __weak typeof(self) weakSelf = self;
@@ -558,9 +560,10 @@ GLEAP_INTERNAL
 }
 
 - (void)runCustomAction:(NSString *)action shareToken:(NSString *)shareToken {
-    if (action == nil) {
+    if (![action isKindOfClass: [NSString class]]) {
         return;
     }
+    shareToken = [shareToken isKindOfClass: [NSString class]] ? shareToken : nil;
     if (Gleap.sharedInstance.delegate && [Gleap.sharedInstance.delegate respondsToSelector: @selector(customActionCalled:withShareToken:)]) {
         [Gleap.sharedInstance.delegate customActionCalled: action withShareToken: shareToken];
     }
@@ -593,11 +596,11 @@ GLEAP_INTERNAL
 }
 
 - (void)handleWidgetEvent:(NSDictionary *)event {
-    if (event == nil) {
+    if (![event isKindOfClass: [NSDictionary class]]) {
         return;
     }
-    NSString *eventType = [event objectForKey: @"type"];
-    NSDictionary *eventData = [event objectForKey: @"data"];
+    NSString *eventType = [[event objectForKey: @"type"] isKindOfClass: [NSString class]] ? [event objectForKey: @"type"] : nil;
+    NSDictionary *eventData = [[event objectForKey: @"data"] isKindOfClass: [NSDictionary class]] ? [event objectForKey: @"data"] : nil;
     
     if ([eventType isEqualToString: @"flow-started"]) {
         [GleapScreenshotManager sharedInstance].updatedScreenshot = nil;
@@ -663,7 +666,7 @@ GLEAP_INTERNAL
 }
 
 - (void)sendFeedbackFromWidget:(NSDictionary *)messageData {
-    if (messageData == nil) {
+    if (![messageData isKindOfClass: [NSDictionary class]]) {
         return;
     }
     NSDictionary *formData = [messageData objectForKey: @"formData"];

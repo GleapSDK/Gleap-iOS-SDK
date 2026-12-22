@@ -147,9 +147,10 @@ static NSUInteger const kGleapMaxPingBytes = 256 * 1024;
             self.streamedLog = [self mutableArrayFromArray:self.streamedLog];
             [self checkLogSize];
             NSString *date = [self getCurrentJSDate];
+            // A copy: the app may change its dictionary while a ping serializes the log.
             NSDictionary *entry = data != nil ? @{
                 @"name": name,
-                @"data": data,
+                @"data": [data copy],
                 @"date": date
             } : @{
                 @"name": name,
