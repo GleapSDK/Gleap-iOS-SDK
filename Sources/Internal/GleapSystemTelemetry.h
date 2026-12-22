@@ -13,14 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 GLEAP_INTERNAL
 @interface GleapSystemTelemetry : NSObject
 
-/// Updates the shared network path telemetry from a live NWPathMonitor callback.
+/// Remembers the current network path (from the socket helper's path monitor) for the next report.
 + (void)updateWithNetworkPath:(nw_path_t)path;
 
-/// Updates the shared network path telemetry directly (used by unit tests).
-+ (void)updateNetworkStatus:(nullable NSString *)status expensive:(BOOL)expensive constrained:(BOOL)constrained;
-
-/// Collects lightweight RAM, CPU, thermal, network and UI context telemetry without
-/// adding frameworks or required-reason APIs. Call on the main thread.
+/// RAM, CPU, thermal state, network, orientation, color scheme, time zone and app state for the
+/// environment data. Takes well under a millisecond; call on the main thread.
 + (NSDictionary<NSString *, id> *)collectTelemetryForWindow:(nullable UIWindow *)window;
 
 @end
